@@ -1,0 +1,30 @@
+# Core dependencies
+openai>=1.0.0
+pydantic>=2.0
+numpy>=1.24.0
+pandas>=2.0.0
+pyyaml>=6.0
+tenacity>=8.0.0
+click>=8.0
+tqdm>=4.60.0
+tiktoken>=0.5.0
+
+# Embeddings / LLM
+huggingface_hub>=0.20.0
+transformers>=4.35.0
+
+# Benchmark-specific
+docker>=6.0.0
+mysql-connector-python>=8.0.0
+datasets>=2.14.0
+
+# Logging / Monitoring
+tensorboard>=2.14.0
+matplotlib>=3.7.0
+psutil>=5.9.0
+
+# Optional (for development)
+# pytest>=7.0
+# black>=23.0
+# ruff>=0.1.0
+# mypy>=1.0

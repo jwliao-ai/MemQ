@@ -1,0 +1,26 @@
+## Python
+__pycache__/
+*.py[cod]
+*.pyd
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+*.egg-info/
+
+## IDE / editor
+.vscode/
+.idea/
+
+## Runtime artifacts (do not commit)
+local_cache/
+logs/
+results/
+.screen/
+
+## Local scratch tests
+tests/
+
+## Local configs (may contain API keys)
+configs/*.local.yaml
+configs/*.local.yml
+.memos/
