@@ -87,6 +87,33 @@ python run/run_mmmu.py --config configs/mmmu_template.yaml
 python run/run_lcb.py --config configs/lcb_template.yaml
 ```
 
+## Experiment Logging
+
+Select one metric backend in the YAML experiment section:
+
+```yaml
+experiment:
+  logger: swanlab            # tensorboard or swanlab
+  swanlab_project: MemQ
+  swanlab_workspace: jwliao
+```
+
+TensorBoard remains the default. For SwanLab, install the dependency and
+provide the API key through the process environment so it is never written to
+the config or logs:
+
+```bash
+pip install -e ".[logging]"
+export SWANLAB_API_KEY="your-api-key"
+python run/run_bfcl.py --config configs/my_experiment.local.yaml
+```
+
+On shared accelerators where SwanLab's hardware probe is unavailable, set
+`SWANLAB_PROBE_MONITOR=false` to disable only periodic system metrics.
+
+Both backends receive the same metric names and training steps. SwanLab also
+records a credential-redacted copy of the MemQ experiment configuration.
+
 ## Algorithm Variants
 
 Configure via `experiment.algorithm` in YAML configs:

@@ -6,7 +6,7 @@ supporting both YAML and JSON configuration files.
 """
 
 import os
-from typing import Optional, Dict, Any, List
+from typing import Optional, Dict, Any, List, Literal
 from pathlib import Path
 from pydantic import BaseModel, Field, field_validator, ConfigDict
 import yaml
@@ -199,6 +199,19 @@ class ExperimentConfig(BaseModel):
     # Logging settings
     enable_logging: bool = Field(default=True, description="Enable detailed logging")
     log_level: str = Field(default="INFO", description="Logging level")
+    logger: Literal["tensorboard", "swanlab"] = Field(
+        default="tensorboard",
+        description="Experiment metric logger backend",
+    )
+    swanlab_project: str = Field(
+        default="MemQ",
+        min_length=1,
+        description="SwanLab project name when logger='swanlab'",
+    )
+    swanlab_workspace: Optional[str] = Field(
+        default=None,
+        description="SwanLab workspace username when logger='swanlab'",
+    )
 
 class RLConfig(BaseModel):
     """Configuration for reinforcement learning parameters."""

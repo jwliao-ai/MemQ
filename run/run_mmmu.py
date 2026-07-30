@@ -20,6 +20,7 @@ from memq.service.strategies import (
 from memq.providers.llm import OpenAILLM
 from memq.providers.embedding import OpenAIEmbedder
 from memq.run.mmmu_runner import MMMURunner
+from memq.run.experiment_logger import sanitize_experiment_config
 
 
 def setup_logging(project_root: Path, name: str):
@@ -68,10 +69,7 @@ def main():
         cfg = MemQConfig.from_yaml(args.config)
         setup_logging(project_root, cfg.experiment.experiment_name)
 
-        cfg_dict = cfg.model_dump()
-        for section in ("llm", "embedding"):
-            if section in cfg_dict and "api_key" in cfg_dict[section]:
-                cfg_dict[section]["api_key"] = cfg_dict[section]["api_key"][:8] + "..."
+        cfg_dict = sanitize_experiment_config(cfg)
         logger.info("Configuration:\n%s", json.dumps(cfg_dict, indent=2, default=str))
 
         llm_provider = OpenAILLM(
@@ -146,6 +144,10 @@ def main():
             val_before_train=cfg.experiment.val_before_train,
             tb_log_dir=args.tb_log_dir,
             tb_overwrite=args.tb_overwrite,
+            logger_backend=cfg.experiment.logger,
+            swanlab_project=cfg.experiment.swanlab_project,
+            swanlab_workspace=cfg.experiment.swanlab_workspace,
+            experiment_config=cfg.model_dump(mode="json"),
             temperature=(args.temperature if args.temperature is not None else cfg.llm.temperature),
             max_tokens=(args.max_tokens if args.max_tokens is not None else (cfg.llm.max_tokens or 2048)),
             resume_checkpoint_path=resume_snapshot_path,

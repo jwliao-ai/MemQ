@@ -37,11 +37,6 @@ from .selfrag_utils import (
     rerank_self_rag_memories,
 )
 
-try:
-    from torch.utils.tensorboard import SummaryWriter
-except ImportError:
-    SummaryWriter = None
-
 logger = logging.getLogger(__name__)
 
 
@@ -86,6 +81,10 @@ class BFCLRunner(BaseRunner):
         valid_file: Optional[str] = None,
         tb_log_dir: Optional[str] = None,
         tb_overwrite: bool = True,
+        logger_backend: str = "tensorboard",
+        swanlab_project: str = "MemQ",
+        swanlab_workspace: Optional[str] = None,
+        experiment_config: Optional[Dict[str, Any]] = None,
         output_dir: Optional[str] = None,
         resume_checkpoint_dir: Optional[str] = None,
         strip_success_trajectory: bool = False,
@@ -183,17 +182,25 @@ class BFCLRunner(BaseRunner):
         logger.info(f"valid_interval={valid_interval}, val_before_train={val_before_train}")
         logger.info(f"NOTE: BFCL FC handler does NOT set max_tokens (API default)")
 
-        # TensorBoard
-        from .tb_utils import init_tb_writer
+        # Experiment metrics
+        from .experiment_logger import init_experiment_writer
 
         _default_tb = self.root / "logs" / "bfcl_memrl" / f"{exp_name}_{ts}"
-        self.writer, _ = init_tb_writer(
+        self.writer, logger_destination = init_experiment_writer(
+            backend=logger_backend,
             default_dir=_default_tb,
+            experiment_name=exp_name,
+            experiment_config=experiment_config,
             tb_log_dir=tb_log_dir,
             tb_overwrite=tb_overwrite,
+            swanlab_project=swanlab_project,
+            swanlab_workspace=swanlab_workspace,
         )
-        if self.writer.__class__.__name__ == "_NoOpWriter":
-            self.writer = None  # BFCL runner guards on `self.writer is not None`
+        logger.info(
+            "Experiment logger=%s destination=%s",
+            logger_backend,
+            logger_destination,
+        )
 
         # Optional per-task JSONL tracing (activated via TRACE_JSONL_PATH env var)
         from memq.trace.llb_jsonl import LLBJsonlTracer
@@ -579,7 +586,7 @@ class BFCLRunner(BaseRunner):
                 f"({len(self._test_cum_success_ids)}/{self._test_cum_total})"
             )
 
-        # TensorBoard
+        # Experiment metrics
         if self.writer:
             self.writer.add_scalar(
                 f"Evaluation/Success_Rate/{eval_type}", success_rate, after_epoch
@@ -1005,7 +1012,7 @@ class BFCLRunner(BaseRunner):
                 )
                 self.memory_service.reset_traces(keep_eligibility=True)
 
-                # Log TD_Error to TensorBoard
+                # Log TD_Error
                 if self.writer:
                     self.writer.add_scalar(
                         "Train/TD_Error",

@@ -1,5 +1,6 @@
 import sys
 import os
+import json
 from pathlib import Path
 import logging
 import argparse
@@ -20,6 +21,7 @@ from memq.service.strategies import (
 from memq.providers.llm import OpenAILLM
 from memq.providers.embedding import OpenAIEmbedder
 from memq.run.gpqa_runner import GPQARunner
+from memq.run.experiment_logger import sanitize_experiment_config
 
 
 def setup_logging(project_root: Path, name: str) -> None:
@@ -103,7 +105,14 @@ def main() -> None:
         # --- 2. Setup logging ---
         setup_logging(project_root, config.experiment.experiment_name)
         logger.info("Initializing all components...")
-        logger.info("Config:\n%s", config.model_dump_json(indent=2))
+        logger.info(
+            "Config:\n%s",
+            json.dumps(
+                sanitize_experiment_config(config),
+                ensure_ascii=False,
+                indent=2,
+            ),
+        )
 
         # --- 3. Create LLM provider ---
         llm_provider = OpenAILLM(
@@ -221,6 +230,10 @@ def main() -> None:
             valid_interval=config.experiment.valid_interval,
             tb_log_dir=args.tb_log_dir,
             tb_overwrite=args.tb_overwrite,
+            logger_backend=config.experiment.logger,
+            swanlab_project=config.experiment.swanlab_project,
+            swanlab_workspace=config.experiment.swanlab_workspace,
+            experiment_config=config.model_dump(mode="json"),
             split_file=str(project_root / config.experiment.split_file) if getattr(config.experiment, "split_file", "") else "",
             mode=config.experiment.mode,
             resume_checkpoint_dir=resume_checkpoint_dir,

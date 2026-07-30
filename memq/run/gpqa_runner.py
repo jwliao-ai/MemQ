@@ -24,11 +24,6 @@ import numpy as np
 import pandas as pd
 from tqdm import tqdm
 
-try:
-    from torch.utils.tensorboard import SummaryWriter
-except Exception:  # pragma: no cover - optional dependency
-    SummaryWriter = None  # type: ignore[assignment]
-
 from .base_runner import BaseRunner
 from memq.service.memory_service import MemoryService
 from memq.service.value_driven import RLConfig
@@ -84,6 +79,10 @@ class GPQARunner(BaseRunner):
         valid_interval: int = 2,
         tb_log_dir: Optional[str] = None,
         tb_overwrite: bool = True,
+        logger_backend: str = "tensorboard",
+        swanlab_project: str = "MemQ",
+        swanlab_workspace: Optional[str] = None,
+        experiment_config: Optional[Dict[str, Any]] = None,
         split_file: str = "",
         mode: str = "train",
         resume_checkpoint_dir: Optional[str] = None,
@@ -121,18 +120,28 @@ class GPQARunner(BaseRunner):
 
         random.seed(random_seed)
 
-        # --- TensorBoard ---
-        from .tb_utils import init_tb_writer
+        # --- Experiment metrics ---
+        from .experiment_logger import init_experiment_writer
 
         ts = time.strftime("%Y%m%d-%H%M%S")
         _default_tb = (
             self.root / "logs" / "tensorboard"
             / f"gpqa_{self.exp_name}_{ts}"
         )
-        self.writer, _tb_dir = init_tb_writer(
+        self.writer, logger_destination = init_experiment_writer(
+            backend=logger_backend,
             default_dir=_default_tb,
+            experiment_name=exp_name,
+            experiment_config=experiment_config,
             tb_log_dir=tb_log_dir,
             tb_overwrite=tb_overwrite,
+            swanlab_project=swanlab_project,
+            swanlab_workspace=swanlab_workspace,
+        )
+        logger.info(
+            "Experiment logger=%s destination=%s",
+            logger_backend,
+            logger_destination,
         )
 
         # --- Checkpoint directory ---

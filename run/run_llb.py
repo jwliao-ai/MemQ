@@ -1,6 +1,7 @@
 # scripts/run_agent_experiment.py
 import sys
 import os
+import json
 from pathlib import Path
 import logging
 import argparse
@@ -53,6 +54,7 @@ from memq.service.strategies import (
 from memq.providers.llm import OpenAILLM
 from memq.providers.embedding import OpenAIEmbedder
 from memq.run.llb_rl_runner import LLBRunner
+from memq.run.experiment_logger import sanitize_experiment_config
 from memq.trace.llb_jsonl import apply_trace_env_from_experiment_config
 
 
@@ -198,7 +200,14 @@ def main():
             getattr(config.experiment, "llb_q_floor", None),
         )
 
-        logger.info("Config:\n%s", config.model_dump_json(indent=2))
+        logger.info(
+            "Config:\n%s",
+            json.dumps(
+                sanitize_experiment_config(config),
+                ensure_ascii=False,
+                indent=2,
+            ),
+        )
 
         # Probe embedding dimension from the provider
         probe_vec = embedding_provider.embed_single("dimension probe")
@@ -286,6 +295,10 @@ def main():
             valid_file=config.experiment.valid_file,  # Get from config
             tb_log_dir=args.tb_log_dir,
             tb_overwrite=args.tb_overwrite,
+            logger_backend=config.experiment.logger,
+            swanlab_project=config.experiment.swanlab_project,
+            swanlab_workspace=config.experiment.swanlab_workspace,
+            experiment_config=config.model_dump(mode="json"),
         )
         # --- RUN THE EXPERIMENT ---
         runner.run()

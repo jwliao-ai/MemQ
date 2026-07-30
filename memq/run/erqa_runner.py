@@ -87,6 +87,10 @@ class ERQARunner(BaseRunner):
         val_before_train: bool = True,
         tb_log_dir: Optional[str] = None,
         tb_overwrite: bool = True,
+        logger_backend: str = "tensorboard",
+        swanlab_project: str = "MemQ",
+        swanlab_workspace: Optional[str] = None,
+        experiment_config: Optional[Dict[str, Any]] = None,
         temperature: float = 0.0,
         max_tokens: int = 512,
         resume_checkpoint_path: Optional[str] = None,
@@ -127,18 +131,27 @@ class ERQARunner(BaseRunner):
         self.ck_dir = out_dir / f"exp_{self.exp_name}_{run_id}"
         self.ck_dir.mkdir(parents=True, exist_ok=True)
 
-        # TensorBoard
-        from .tb_utils import init_tb_writer
+        # Experiment metrics
+        from .experiment_logger import init_experiment_writer
 
         _default_tb = (
             self.root / "logs" / "tensorboard" / f"exp_{self.exp_name}_{run_id}"
         )
-        self.writer, _tb_dir = init_tb_writer(
+        self.writer, logger_destination = init_experiment_writer(
+            backend=logger_backend,
             default_dir=_default_tb,
+            experiment_name=exp_name,
+            experiment_config=experiment_config,
             tb_log_dir=tb_log_dir,
             tb_overwrite=tb_overwrite,
+            swanlab_project=swanlab_project,
+            swanlab_workspace=swanlab_workspace,
         )
-        logger.info(f"TensorBoard logs: {_tb_dir}")
+        logger.info(
+            "Experiment logger=%s destination=%s",
+            logger_backend,
+            logger_destination,
+        )
 
         # Cumulative success tracking
         self._cum_success_ids: Set[str] = set()

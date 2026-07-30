@@ -41,6 +41,10 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+logging = [
+    "tensorboard>=2.14.0",
+    "swanlab>=0.8.0",
+]
 dev = [
     "pytest>=7.0",
     "pytest-cov>=4.0",

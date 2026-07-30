@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import logging
 import os
 import sys
@@ -24,6 +25,7 @@ from memq.service.strategies import (
     UpdateStrategy,
 )
 from memq.run.bfcl_rl_runner import BFCLRunner
+from memq.run.experiment_logger import sanitize_experiment_config
 from memq.trace.llb_jsonl import apply_trace_env_from_experiment_config
 
 
@@ -151,7 +153,14 @@ def main() -> None:
         enable_value_driven = config.experiment.enable_value_driven
         rl_config = config.rl_config
 
-        logger.info("Config:\n%s", config.model_dump_json(indent=2))
+        logger.info(
+            "Config:\n%s",
+            json.dumps(
+                sanitize_experiment_config(config),
+                ensure_ascii=False,
+                indent=2,
+            ),
+        )
 
         # Probe embedding dimension from the provider
         probe_vec = embedding_provider.embed_single("dimension probe")
@@ -248,6 +257,10 @@ def main() -> None:
             valid_interval=config.experiment.valid_interval,
             val_before_train=config.experiment.val_before_train,
             valid_file=config.experiment.valid_file,
+            logger_backend=config.experiment.logger,
+            swanlab_project=config.experiment.swanlab_project,
+            swanlab_workspace=config.experiment.swanlab_workspace,
+            experiment_config=config.model_dump(mode="json"),
             output_dir=str(PROJECT_ROOT / config.experiment.output_dir) if config.experiment.output_dir else None,
             resume_checkpoint_dir=resume_checkpoint_dir,
             strip_success_trajectory=getattr(config.experiment, "strip_success_trajectory", False),

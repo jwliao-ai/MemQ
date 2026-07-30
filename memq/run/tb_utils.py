@@ -1,33 +1,14 @@
-"""TensorBoard SummaryWriter initialization helpers.
+"""Backward-compatible TensorBoard writer helper.
 
-Centralizes the logic for creating / resuming TensorBoard log directories
-so that all runners share the same behavior.
+New runner code should use :func:`memq.run.experiment_logger.init_experiment_writer`.
 """
 
 from __future__ import annotations
 
-import logging
-import shutil
-import time
 from pathlib import Path
-from typing import Any, Optional
+from typing import Optional
 
-logger = logging.getLogger(__name__)
-
-try:
-    from torch.utils.tensorboard import SummaryWriter  # type: ignore
-except Exception:
-    SummaryWriter = None  # type: ignore[assignment]
-
-
-class _NoOpWriter:
-    """Fallback writer when TensorBoard is not installed."""
-
-    def add_scalar(self, *args: Any, **kwargs: Any) -> None:
-        return
-
-    def close(self) -> None:
-        return
+from .experiment_logger import init_experiment_writer
 
 
 def init_tb_writer(
@@ -55,29 +36,11 @@ def init_tb_writer(
         is not installed).  Also returns the resolved directory path as
         the second element of a tuple: ``(writer, resolved_dir)``.
     """
-    if tb_log_dir is not None:
-        if tb_overwrite:
-            resolved = Path(tb_log_dir)
-        else:
-            resolved = default_dir
-            resolved.mkdir(parents=True, exist_ok=True)
-            src = Path(tb_log_dir)
-            if src.is_dir():
-                for f in src.glob("events.out.tfevents.*"):
-                    shutil.copy2(f, resolved / f.name)
-                logger.info(
-                    f"[TensorBoard] Copied events from {src} to {resolved}"
-                )
-    else:
-        resolved = default_dir
-
-    if SummaryWriter is None:
-        logger.warning(
-            "TensorBoard is not available (missing dependency). "
-            "Proceeding without TensorBoard logging."
-        )
-        return _NoOpWriter(), resolved
-
-    writer = SummaryWriter(log_dir=str(resolved))
-    logger.info(f"TensorBoard logs will be saved to: {resolved}")
-    return writer, resolved
+    writer, resolved = init_experiment_writer(
+        backend="tensorboard",
+        default_dir=default_dir,
+        experiment_name=default_dir.name,
+        tb_log_dir=tb_log_dir,
+        tb_overwrite=tb_overwrite,
+    )
+    return writer, Path(resolved)

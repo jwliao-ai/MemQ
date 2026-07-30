@@ -18,11 +18,6 @@ import numpy as np
 import pandas as pd
 import psutil
 
-try:
-    from torch.utils.tensorboard import SummaryWriter
-except Exception:  # pragma: no cover - optional dependency
-    SummaryWriter = None  # type: ignore[assignment]
-
 import contextlib
 
 from .base_runner import BaseRunner
@@ -135,6 +130,10 @@ class LLBRunner(BaseRunner):
         valid_file: Optional[str] = None,
         tb_log_dir: Optional[str] = None,
         tb_overwrite: bool = True,
+        logger_backend: str = "tensorboard",
+        swanlab_project: str = "MemQ",
+        swanlab_workspace: Optional[str] = None,
+        experiment_config: Optional[Dict[str, Any]] = None,
         resume_checkpoint_dir: Optional[str] = None,
     ):
         self.root = root
@@ -193,17 +192,27 @@ class LLBRunner(BaseRunner):
             )
         self.adapter = MempOpenAIAdapter(provider_for_adapter)
 
-        # --- [TENSORBOARD] Initialize SummaryWriter ---
-        from .tb_utils import init_tb_writer
+        # --- Initialize experiment metric writer ---
+        from .experiment_logger import init_experiment_writer
 
         _default_tb = (
             self.root / "logs" / "tensorboard"
             / f"exp_{self.exp_name}_{time.strftime('%Y%m%d-%H%M%S')}"
         )
-        self.writer, _tb_dir = init_tb_writer(
+        self.writer, logger_destination = init_experiment_writer(
+            backend=logger_backend,
             default_dir=_default_tb,
+            experiment_name=exp_name,
+            experiment_config=experiment_config,
             tb_log_dir=tb_log_dir,
             tb_overwrite=tb_overwrite,
+            swanlab_project=swanlab_project,
+            swanlab_workspace=swanlab_workspace,
+        )
+        logger.info(
+            "Experiment logger=%s destination=%s",
+            logger_backend,
+            logger_destination,
         )
         self.ck_dir = (
             self.root

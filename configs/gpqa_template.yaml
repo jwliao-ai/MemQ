@@ -58,6 +58,9 @@ experiment:
   save_memories: true
   enable_logging: true
   log_level: INFO
+  logger: tensorboard       # Options: tensorboard, swanlab
+  swanlab_project: MemQ
+  swanlab_workspace: null
 
 rl_config:
   epsilon: 0.1
@@ -80,4 +83,3 @@ rl_config:
   weight_q: 0.3
   normalize_dq: false
   q_init_adaptive: false
-
