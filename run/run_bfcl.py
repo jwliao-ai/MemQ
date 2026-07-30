@@ -171,7 +171,6 @@ def main() -> None:
             add_similarity_threshold=config.memory.add_similarity_threshold,
             enable_value_driven=enable_value_driven,
             rl_config=rl_config,
-            normalize_sim=bool(getattr(config.experiment, "normalize_sim", True)),
             normalize_q=bool(getattr(config.experiment, "normalize_q", True)),
             dedup_by_task_id=bool(getattr(config.experiment, "llb_dedup_by_task_id", False)),
             vector_dim=vector_dim,

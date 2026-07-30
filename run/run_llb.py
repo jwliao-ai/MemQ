@@ -218,8 +218,7 @@ def main():
             add_similarity_threshold=config.memory.add_similarity_threshold,
             enable_value_driven=enable_value_driven,
             rl_config=rl_config,
-            # Optionally normalize similarity (z-score) and/or Q (max-scaling) for retrieval scoring.
-            normalize_sim=bool(config.experiment.normalize_sim),
+            # Optionally max-scale Q before mixing it with raw cosine similarity.
             normalize_q=bool(config.experiment.normalize_q),
             # LLB-only: optionally deduplicate final top-k retrieved memories by task_id.
             dedup_by_task_id=bool(getattr(config.experiment, "llb_dedup_by_task_id", False)),

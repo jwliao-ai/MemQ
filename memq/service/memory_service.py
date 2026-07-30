@@ -197,11 +197,7 @@ class MemoryService:
         self.llm_provider = llm_provider
         self.embedding_provider = embedding_provider
 
-        # Similarity normalization constants (default from corpus stats; override via kwargs if needed)
-        self.sim_norm_mean: float = float(kwargs.get("sim_norm_mean", 0.1856827586889267))
-        self.sim_norm_std: float = float(kwargs.get("sim_norm_std", 0.09407906234264374)) or 1.0
-        # Independent normalization controls for similarity (z-score) and Q (max-scaling).
-        self.normalize_sim: bool = bool(kwargs.get("normalize_sim", True))
+        # Q values can be max-scaled before mixing with raw cosine similarity.
         self.normalize_q: bool = bool(kwargs.get("normalize_q", True))
         # Cosine annealing epoch tracking
         self._current_epoch: int = 0
@@ -1163,13 +1159,6 @@ class MemoryService:
             return None
 
 
-    def _normalize_sim_score(self, sim: float) -> float:
-        """Z-score normalize similarity using corpus-level stats."""
-        if not self.normalize_sim:
-            return float(sim)
-        std = self.sim_norm_std if self.sim_norm_std > 1e-9 else 1.0
-        return (sim - self.sim_norm_mean) / std
-
     def set_epoch_info(self, current_epoch: int, total_epochs: int) -> None:
         """Called by runners at the start of each epoch."""
         self._current_epoch = current_epoch
@@ -1366,33 +1355,31 @@ class MemoryService:
             w_sim = self.weight_sim
             w_q = self.weight_q
 
-            sim_zs, q_zs, scores = [], [], []
+            similarities, q_zs, scores = [], [], []
             for c in enriched:
                 sim = c["similarity"]
                 q = c["q_estimate"]
 
-                sim_z = self._normalize_sim_score(sim)
                 q_z = self._normalize_q_score(q)
 
-                c["similarity_z"] = sim_z
                 c["q_z"] = q_z
-                c["score"] = sim_z * w_sim + q_z * w_q
+                c["score"] = sim * w_sim + q_z * w_q
 
-                sim_zs.append(sim_z)
+                similarities.append(sim)
                 q_zs.append(q_z)
                 scores.append(c["score"])
 
                 logger.debug(
-                    f"[Scoring] sim={sim:.4f} sim_z={sim_z:.4f} | q={q:.4f} q_z={q_z:.4f} | "
+                    f"[Scoring] cosine={sim:.4f} | q={q:.4f} q_norm={q_z:.4f} | "
                     f"score={c['score']:.4f} (w_sim={w_sim}, w_q={w_q}) | "
                     f"q_max={self._q_max:.4f}"
                 )
 
-            if sim_zs:
+            if similarities:
                 logger.info(
                     f"[Scoring Summary] candidates={len(enriched)}, "
-                    f"sim_z: [{min(sim_zs):.2f}, {max(sim_zs):.2f}], "
-                    f"q_z: [{min(q_zs):.2f}, {max(q_zs):.2f}], "
+                    f"cosine: [{min(similarities):.2f}, {max(similarities):.2f}], "
+                    f"q_norm: [{min(q_zs):.2f}, {max(q_zs):.2f}], "
                     f"score: [{min(scores):.2f}, {max(scores):.2f}]"
                 )
 
@@ -1912,4 +1899,3 @@ class MemoryService:
                 )
 
         return restored_any
-

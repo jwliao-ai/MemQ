@@ -82,8 +82,6 @@ class MemoryConfig(BaseModel):
     add_similarity_threshold: float = Field(default=0.9,
                                     description="similarity_threshold for add memory")
     user_id: str = Field(default="memq_user", description="User ID for memory management")
-    sim_norm_mean: float = Field(default=0, description="Mean for similarity normalization")
-    sim_norm_std: float = Field(default=0, description="Standard deviation for similarity normalization")
     max_memory_images: int = Field(default=10, ge=0, description="Max images from retrieved memories to include in prompt (0=no limit)")
 
     # Optional checkpoint loading for runners that support resuming memory state.
@@ -136,14 +134,7 @@ class ExperimentConfig(BaseModel):
         description="Optional task filter for tracing: digits=first N tasks; or comma-separated sample_index list.",
     )
 
-    # Retrieval normalization toggles (used by runners that pass them to MemoryService).
-    normalize_sim: bool = Field(
-        default=True,
-        description=(
-            "Z-score normalize similarity before hybrid scoring. "
-            "Set false to use raw cosine similarity."
-        ),
-    )
+    # Q-value normalization toggle used in hybrid retrieval scoring.
     normalize_q: bool = Field(
         default=True,
         description=(

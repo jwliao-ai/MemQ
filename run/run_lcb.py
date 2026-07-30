@@ -127,9 +127,6 @@ def main():
             enable_value_driven=cfg.experiment.enable_value_driven,
             rl_config=rl_config,
             db_max_concurrency=4,
-            sim_norm_mean=getattr(cfg.memory, "sim_norm_mean", None),
-            sim_norm_std=getattr(cfg.memory, "sim_norm_std", None),
-            normalize_sim=bool(cfg.experiment.normalize_sim),
             normalize_q=bool(cfg.experiment.normalize_q),
             vector_dim=vector_dim,
         )

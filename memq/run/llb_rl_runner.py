@@ -1034,9 +1034,6 @@ class LLBRunner(BaseRunner):
                                         "similarity": float(
                                             m.get("similarity", 0.0) or 0.0
                                         ),
-                                        "similarity_z": float(
-                                            m.get("similarity_z", 0.0) or 0.0
-                                        ),
                                         "q_estimate": float(
                                             m.get("q_estimate", 0.0) or 0.0
                                         ),

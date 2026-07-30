@@ -159,7 +159,6 @@ def main() -> None:
             add_similarity_threshold=config.memory.add_similarity_threshold,
             enable_value_driven=enable_value_driven,
             rl_config=rl_config,
-            normalize_sim=bool(config.experiment.normalize_sim),
             normalize_q=bool(config.experiment.normalize_q),
             vector_dim=vector_dim,
         )
