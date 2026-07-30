@@ -22,7 +22,6 @@ memory:
   update_strategy: vanilla
   k_retrieve: 10
   max_keywords: 8
-  memory_confidence: 100.0
   add_similarity_threshold: 0.9
   user_id: llb_memq_user
 

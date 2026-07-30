@@ -22,7 +22,6 @@ memory:
   update_strategy: adjustment
   k_retrieve: 10
   max_keywords: 8
-  memory_confidence: 100.0
   add_similarity_threshold: 0.9
   user_id: gpqa_memq_user
 

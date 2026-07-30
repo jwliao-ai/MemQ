@@ -61,8 +61,7 @@ class MempMetadata:
     avefact_vector: Optional[List[float]] = None
     query_vector: Optional[List[float]] = None
     
-    # Performance and quality metrics
-    confidence_score: float = 100.0
+    # Performance and usage metrics
     success_rate: Optional[float] = None
     retrieval_count: int = 0
     last_retrieved: Optional[str] = None
@@ -148,7 +147,6 @@ class ProceduralMemory:
             entities=[self.task_description],
             tags=self._generate_tags(),
             visibility="private",
-            confidence=self.memp_metadata.confidence_score,
             memory_time=datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
             updated_at=self.memp_metadata.updated_at
         )

@@ -77,8 +77,6 @@ class MemoryConfig(BaseModel):
     # Memory parameters
     k_retrieve: int = Field(default=1, gt=-1, description="Number of memories to retrieve")
     max_keywords: int = Field(default=8, gt=0, description="Maximum keywords for AveFact")
-    memory_confidence: float = Field(default=100.0, ge=0, le=100,
-                                    description="Confidence score for new memories")
     add_similarity_threshold: float = Field(default=0.9,
                                     description="similarity_threshold for add memory")
     user_id: str = Field(default="memq_user", description="User ID for memory management")

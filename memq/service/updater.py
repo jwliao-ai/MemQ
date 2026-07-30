@@ -9,7 +9,7 @@ This module mirrors builders.py and retrievers.py patterns and provides:
 Key goals:
 - Use MemoryStore for add/update to ensure real memory_id is available
 - Support Adjustment in append and inplace modes
-- Unify metadata fields (task_description, strategies, confidence, updated_at, etc.)
+- Unify metadata fields (task_description, strategies, updated_at, etc.)
 """
 
 from __future__ import annotations
@@ -37,7 +37,6 @@ logger = logging.getLogger(__name__)
 @dataclass
 class AdjustmentConfig:
     mode: str = "append"  # "append" | "inplace"
-    confidence_factor: float = 0.8  # reduce confidence for adjustment
 
 
 def _now_iso() -> str:
@@ -49,7 +48,6 @@ def _build_standard_metadata(
     base: Optional[Dict[str, Any]],
     task_description: str,
     strategies: StrategyConfiguration,
-    confidence: float,
     extra: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """Compose metadata dict with unified fields."""
@@ -60,7 +58,6 @@ def _build_standard_metadata(
     meta["strategy_build"] = strategies.build.value
     meta["strategy_retrieve"] = strategies.retrieve.value
     meta["strategy_update"] = strategies.update.value
-    meta["confidence"] = confidence
     if extra:
         meta.update(extra)
     return meta
@@ -102,7 +99,6 @@ class BaseUpdater(ABC):
         llm: Any,
         embedder: Any,
         *,
-        memory_confidence: float = 100.0,
         adjustment_config: Optional[AdjustmentConfig] = None,
     ) -> None:
         self.store = store
@@ -111,7 +107,6 @@ class BaseUpdater(ABC):
         self.strategies = strategies
         self.llm = llm
         self.embedder = embedder
-        self.memory_confidence = memory_confidence
         self.adjustment_config = adjustment_config or AdjustmentConfig()
 
     @abstractmethod
@@ -248,7 +243,6 @@ class VanillaUpdater(BaseUpdater):
         mem_id = str(uuid.uuid4())
         meta = _build_standard_metadata(
             base=metadata, task_description=task_description, strategies=self.strategies,
-            confidence=self.memory_confidence,
             extra={"type": "procedure", "source": "conversation", "full_content": memory_content},
         )
         payload = {"id": mem_id, "memory": task_description, "metadata": meta}
@@ -269,7 +263,6 @@ class ValidationUpdater(BaseUpdater):
         mem_id = str(uuid.uuid4())
         meta = _build_standard_metadata(
             base=metadata, task_description=task_description, strategies=self.strategies,
-            confidence=self.memory_confidence,
             extra={"type": "procedure", "source": "conversation", "full_content": memory_content},
         )
         payload = {"id": mem_id, "memory": task_description, "metadata": meta}
@@ -289,7 +282,6 @@ class AdjustmentUpdater(BaseUpdater):
             mem_id = str(uuid.uuid4())
             meta = _build_standard_metadata(
                 base=metadata, task_description=task_description, strategies=self.strategies,
-                confidence=self.memory_confidence,
                 extra={"type": "procedure", "source": "conversation", "full_content": memory_content},
             )
             payload = {"id": mem_id, "memory": task_description, "metadata": meta}
@@ -312,7 +304,6 @@ class AdjustmentUpdater(BaseUpdater):
         mem_id = str(uuid.uuid4())
         meta = _build_standard_metadata(
             base=metadata, task_description=task_description, strategies=self.strategies,
-            confidence=self.memory_confidence * self.adjustment_config.confidence_factor,
             extra={
                 "type": "adjustment", "source": "conversation", "source_detail": "reflection",
                 "related_memory_ids": related_ids, "full_content": adjustment_content,
@@ -347,7 +338,6 @@ class AdjustmentUpdater(BaseUpdater):
             base={**old_meta, **(metadata or {})},
             task_description=old_item.get("memory", ""),
             strategies=self.strategies,
-            confidence=(old_meta.get("confidence") or self.memory_confidence) * self.adjustment_config.confidence_factor,
             extra={"full_content": new_full_content},
         )
 
@@ -370,12 +360,10 @@ def get_updater(
     llm: Any,
     embedder: Any,
     num_workers: int = 32,
-    memory_confidence: float = 100.0,
     adjustment_mode: str = "append",
-    adjustment_confidence_factor: float = 0.8,
 ) -> BaseUpdater:
-    cfg = AdjustmentConfig(mode=adjustment_mode, confidence_factor=adjustment_confidence_factor)
-    kwargs = dict(memory_confidence=memory_confidence, adjustment_config=cfg)
+    cfg = AdjustmentConfig(mode=adjustment_mode)
+    kwargs = dict(adjustment_config=cfg)
     if strategy == UpdateStrategy.VANILLA:
         return VanillaUpdater(store, num_workers, user_id, strategies, llm, embedder, **kwargs)
     if strategy == UpdateStrategy.VALIDATION:

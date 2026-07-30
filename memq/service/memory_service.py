@@ -210,7 +210,6 @@ class MemoryService:
 
         # Configuration parameters (must be set before _init_key_generators)
         self.max_keywords = kwargs.get("max_keywords", 8)
-        self.memory_confidence = kwargs.get("memory_confidence", 100.0)
         self.add_similarity_threshold = kwargs.get("add_similarity_threshold", 0.90)
         # Value-driven config and components (optional)
         self.enable_value_driven: bool = bool(kwargs.get("enable_value_driven", True))
@@ -307,7 +306,6 @@ class MemoryService:
                     retrieve_strategy=self.strategy_config.retrieve,
                     update_strategy=self.strategy_config.update,
                     source_benchmark=source_benchmark,
-                    confidence_score=self.memory_confidence,
                 )
 
             elif self.strategy_config.build == BuildStrategy.SCRIPT:
@@ -319,7 +317,6 @@ class MemoryService:
                     retrieve_strategy=self.strategy_config.retrieve,
                     update_strategy=self.strategy_config.update,
                     source_benchmark=source_benchmark,
-                    confidence_score=self.memory_confidence,
                 )
 
             else:  # BuildStrategy.PROCEDURALIZATION
@@ -352,7 +349,6 @@ class MemoryService:
                     retrieve_strategy=self.strategy_config.retrieve,
                     update_strategy=self.strategy_config.update,
                     source_benchmark=source_benchmark,
-                    confidence_score=self.memory_confidence,
                 )
 
             # Generate retrieval keys if needed
@@ -382,7 +378,6 @@ class MemoryService:
                 "strategy_build": self.strategy_config.build.value,
                 "strategy_retrieve": self.strategy_config.retrieve.value,
                 "strategy_update": self.strategy_config.update.value,
-                "confidence": self.memory_confidence,
                 "full_content": full_content,
             }
             # Initialize value fields when enabled
@@ -879,9 +874,7 @@ class MemoryService:
             strategies=self.strategy_config,
             llm=self.llm_provider,
             embedder=self.embedding_provider,
-            memory_confidence=self.memory_confidence,
             adjustment_mode=getattr(self, "adjustment_mode", "append"),
-            adjustment_confidence_factor=0.8,
         )
         return updater.update(
             task_description=task_description,
@@ -930,7 +923,6 @@ class MemoryService:
                 retrieve_strategy=self.strategy_config.retrieve,
                 update_strategy=self.strategy_config.update,
                 source_benchmark=source_benchmark,
-                confidence_score=self.memory_confidence,
             )
 
         elif self.strategy_config.build == BuildStrategy.SCRIPT:
@@ -942,7 +934,6 @@ class MemoryService:
                 retrieve_strategy=self.strategy_config.retrieve,
                 update_strategy=self.strategy_config.update,
                 source_benchmark=source_benchmark,
-                confidence_score=self.memory_confidence,
             )
 
         else:  # BuildStrategy.PROCEDURALIZATION
@@ -973,7 +964,6 @@ class MemoryService:
                 retrieve_strategy=self.strategy_config.retrieve,
                 update_strategy=self.strategy_config.update,
                 source_benchmark=source_benchmark,
-                confidence_score=self.memory_confidence,
             )
 
         # Generate retrieval keys if needed
@@ -1000,7 +990,6 @@ class MemoryService:
             "strategy_build": self.strategy_config.build.value,
             "strategy_retrieve": self.strategy_config.retrieve.value,
             "strategy_update": self.strategy_config.update.value,
-            "confidence": self.memory_confidence,
             "full_content": full_content,
         }
         if (
@@ -1106,9 +1095,7 @@ class MemoryService:
             strategies=self.strategy_config,
             llm=self.llm_provider,
             embedder=self.embedding_provider,
-            memory_confidence=self.memory_confidence,
             adjustment_mode=getattr(self, "adjustment_mode", "append"),
-            adjustment_confidence_factor=0.8,
         )
 
         # 2. Call its parallel-capable batch method
