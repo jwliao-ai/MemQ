@@ -570,7 +570,7 @@ class MemoryService:
     ) -> None:
         """Step C: Accumulate ΔQ from TD errors (per mini-batch, in-memory only).
 
-        Uses structural mode: propagate credit along memory reference DAG by BFS depth.
+        Uses structural mode: aggregate every-path credit with frontier DP.
 
         Args:
             td_errors: List of TD error values (one per task in mini-batch).
@@ -580,23 +580,111 @@ class MemoryService:
             return
         self._accumulate_structural(td_errors, retrieved_ids_list)
 
+    @staticmethod
+    def _provenance_path_credits(
+        root_mem_id: str,
+        dag: Optional[dict],
+        decay: float,
+        max_depth: int,
+    ) -> Dict[str, float]:
+        """Aggregate credit from every bounded provenance path from one root.
+
+        ``frontier[m]`` is the sum of the already-discounted weights of all
+        paths that reach ``m`` at the current depth.  Aggregating by
+        ``(memory, depth)`` retains path multiplicity without explicitly
+        enumerating an exponential number of paths.  Credits for the same
+        memory at different depths are added to implement::
+
+            C(m) = sum((gamma * lambda) ** len(path) for path in root -> m)
+
+        Parent IDs are de-duplicated within each adjacency list so duplicated
+        storage entries are not interpreted as parallel provenance edges.
+
+        Provenance is expected to be a DAG.  A malformed cycle cannot make
+        this traversal infinite because expansion is strictly bounded by
+        ``max_depth``; within that bound, cyclic walks retain the same
+        every-path weighting semantics.
+        """
+        if not root_mem_id or max_depth < 0:
+            return {}
+
+        credits: Dict[str, float] = {}
+        frontier: Dict[str, float] = {root_mem_id: 1.0}
+        for depth in range(max_depth + 1):
+            if not frontier:
+                break
+
+            for mem_id, path_weight in frontier.items():
+                credits[mem_id] = credits.get(mem_id, 0.0) + path_weight
+
+            if depth == max_depth or dag is None:
+                break
+
+            next_frontier: Dict[str, float] = {}
+            for mem_id, path_weight in frontier.items():
+                parents = dag.get(mem_id) or []
+                for parent_id in dict.fromkeys(parents):
+                    if not parent_id:
+                        continue
+                    contribution = path_weight * decay
+                    if abs(contribution) < 1e-12:
+                        continue
+                    next_frontier[parent_id] = (
+                        next_frontier.get(parent_id, 0.0) + contribution
+                    )
+            frontier = next_frontier
+
+        return credits
+
+    def _accumulate_provenance_root(
+        self,
+        root_mem_id: str,
+        delta: float,
+        *,
+        alpha: float,
+        decay: float,
+        max_depth: int,
+        dag: Optional[dict],
+    ) -> None:
+        """Accumulate one root's every-path credit as one event per target.
+
+        ``_accumulated_dq_count`` counts a root-to-memory aggregate event, not
+        the number of paths or depths contributing to that event.  Therefore
+        ``normalize_dq`` can average independent root/task evidence without
+        cancelling the intended all-path multiplicity inside ``C(m)``.
+        """
+        credits = self._provenance_path_credits(
+            root_mem_id,
+            dag,
+            decay,
+            max_depth,
+        )
+        for mem_id, path_credit in credits.items():
+            increment = alpha * delta * path_credit
+            self._accumulated_dq[mem_id] = (
+                self._accumulated_dq.get(mem_id, 0.0) + increment
+            )
+            self._accumulated_dq_count[mem_id] = (
+                self._accumulated_dq_count.get(mem_id, 0) + 1
+            )
+
     def _accumulate_structural(
         self,
         td_errors: list[float],
         retrieved_ids_list: Optional[List[List[str]]] = None,
     ) -> None:
-        """Structural mode: propagate credit along memory reference DAG by BFS depth.
+        """Propagate credit along every path in the memory provenance DAG.
 
         For each task j with TD error δ_j and retrieved set A_j:
-            For each m in A_j, BFS backward through _memid_pair:
+            For each m in A_j, aggregate all backward provenance paths:
                 depth 0 (m itself):     ΔQ(m)  += α · δ_j · (γλ)^0
                 depth 1 (parents):      ΔQ(p)  += α · δ_j · (γλ)^1
                 depth 2 (grandparents): ΔQ(gp) += α · δ_j · (γλ)^2
                 ...up to structural_max_depth
 
         If _memid_pair is None or memory not in DAG: depth-0 only (graceful fallback).
-        Visited set prevents double-counting in diamond DAGs.
-        Early stop when (γλ)^depth < 1e-12.
+        Multiple paths to the same memory are summed, including paths of
+        different lengths.  Frontier aggregation avoids explicit path enumeration.
         """
         if self.rl_config is None or retrieved_ids_list is None:
             return
@@ -615,35 +703,16 @@ class MemoryService:
             if not retrieved_ids:
                 continue
 
-            # BFS from each retrieved memory
+            # Each retrieved memory is an independent direct-credit root.
             for root_mem_id in retrieved_ids:
-                visited: set = set()
-                # BFS queue: (mem_id, depth)
-                queue = [(root_mem_id, 0)]
-                while queue:
-                    mem_id, depth = queue.pop(0)
-                    if mem_id in visited:
-                        continue
-                    visited.add(mem_id)
-                    if depth > max_depth:
-                        continue
-
-                    # (γλ)^depth discount
-                    discount = (gamma * lambd) ** depth
-                    if discount < 1e-12:
-                        continue
-
-                    increment = alpha * delta * discount
-                    self._accumulated_dq[mem_id] = self._accumulated_dq.get(mem_id, 0.0) + increment
-                    self._accumulated_dq_count[mem_id] = self._accumulated_dq_count.get(mem_id, 0) + 1
-
-                    # Enqueue parents from DAG
-                    if dag is not None and mem_id in dag:
-                        parents = dag[mem_id]
-                        if parents:
-                            for parent_id in parents:
-                                if parent_id not in visited:
-                                    queue.append((parent_id, depth + 1))
+                self._accumulate_provenance_root(
+                    root_mem_id,
+                    delta,
+                    alpha=alpha,
+                    decay=gamma * lambd,
+                    max_depth=max_depth,
+                    dag=dag,
+                )
 
     def _update_memory_item_memq(self, mem_id: str, q_increment: float) -> Optional[tuple]:
         """Apply accumulated ΔQ to a single memory item.
@@ -689,7 +758,7 @@ class MemoryService:
         self,
         edges: List[Dict[str, Any]],
         memid_pair: dict,
-    ) -> Tuple[float, int]:
+    ) -> Tuple[float, float, int]:
         """Backward-pass Bellman TD: compute per-edge δ = R + γ·Q(child) - Q(parent) and accumulate ΔQ.
 
         Called at epoch end when all new memories exist in the store.
@@ -699,7 +768,7 @@ class MemoryService:
 
         For each (parent ← child) edge:
             δ = R + γ · Q(child) - Q(parent)
-            ΔQ(parent) += α · δ  (+ structural BFS propagation if enabled)
+            ΔQ(parent) += α · δ  (+ every-path provenance propagation)
 
         Args:
             edges: Per-task edge records collected during mini-batches.
@@ -709,13 +778,13 @@ class MemoryService:
             (sum_td, sum_td_sq, count) for TensorBoard logging of bias/variance.
         """
         if self.rl_config is None:
-            return 0.0, 0
+            return 0.0, 0.0, 0
 
         alpha = self.get_alpha()
         gamma = self.rl_config.gamma
         lambd = self.rl_config.lambd
         max_depth = getattr(self.rl_config, "structural_max_depth", 7)
-        dag = self._memid_pair  # for structural BFS
+        dag = memid_pair if memid_pair is not None else self._memid_pair
 
         sum_td_sq = 0.0
         sum_td = 0.0
@@ -756,36 +825,14 @@ class MemoryService:
                 sum_td_sq += delta * delta
                 td_count += 1
 
-                # Accumulate ΔQ for this parent (depth 0)
-                increment = alpha * delta
-                self._accumulated_dq[parent_id] = self._accumulated_dq.get(parent_id, 0.0) + increment
-                self._accumulated_dq_count[parent_id] = self._accumulated_dq_count.get(parent_id, 0) + 1
-
-                # Propagate along DAG with λ^depth
-                if dag is not None:
-                    visited: set = {parent_id}
-                    queue = []
-                    # Enqueue parents of parent_id (depth 1+)
-                    if parent_id in dag:
-                        for grandparent_id in dag[parent_id]:
-                            if grandparent_id not in visited:
-                                queue.append((grandparent_id, 1))
-                    while queue:
-                        mem_id, depth = queue.pop(0)
-                        if mem_id in visited or depth > max_depth:
-                            continue
-                        visited.add(mem_id)
-                        discount = (gamma * lambd) ** depth
-                        if discount < 1e-12:
-                            continue
-                        prop_increment = alpha * delta * discount
-                        self._accumulated_dq[mem_id] = self._accumulated_dq.get(mem_id, 0.0) + prop_increment
-                        self._accumulated_dq_count[mem_id] = self._accumulated_dq_count.get(mem_id, 0) + 1
-                        # Continue BFS
-                        if dag is not None and mem_id in dag:
-                            for ancestor_id in dag[mem_id]:
-                                if ancestor_id not in visited:
-                                    queue.append((ancestor_id, depth + 1))
+                self._accumulate_provenance_root(
+                    parent_id,
+                    delta,
+                    alpha=alpha,
+                    decay=gamma * lambd,
+                    max_depth=max_depth,
+                    dag=dag,
+                )
 
         logger.info(
             f"[MemQ] Computed {td_count} per-edge TD errors, "

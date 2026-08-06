@@ -19,7 +19,8 @@ results/
 .screen/
 
 ## Local scratch tests
-tests/
+tests/*
+!tests/test_memory_provenance_credit.py
 
 ## Local configs (may contain API keys)
 configs/*.local.yaml
