@@ -35,6 +35,28 @@ class LLMConfig(BaseModel):
         return v
 
 
+class LLMCircuitBreakerConfig(BaseModel):
+    """Global service-level circuit breaker shared by all LLM providers."""
+
+    enabled: bool = Field(default=True)
+    failure_threshold: int = Field(default=3, ge=1)
+    failure_window: float = Field(default=30.0, ge=0.0)
+    probe_interval: float = Field(default=300.0, ge=0.0)
+    confirm_interval: float = Field(default=30.0, ge=0.0)
+    probe_successes: int = Field(default=2, ge=1)
+    max_pause: float = Field(default=3600.0, gt=0.0)
+    retry_delays: List[float] = Field(default_factory=lambda: [1.0, 2.0, 5.0, 10.0])
+
+    @field_validator("retry_delays")
+    @classmethod
+    def retry_delays_must_be_non_negative(cls, values: List[float]) -> List[float]:
+        if not values:
+            raise ValueError("retry_delays cannot be empty")
+        if any(float(value) < 0 for value in values):
+            raise ValueError("retry_delays must be non-negative")
+        return [float(value) for value in values]
+
+
 class EmbeddingConfig(BaseModel):
     """Configuration for embedding provider."""
     
@@ -169,6 +191,82 @@ class ExperimentConfig(BaseModel):
     max_steps: int = Field(default=30, description="Max steps per episode during training and evaluation")
     valid_interval: int = Field(default=1, description="Run evaluation on the validation set every N epochs. Set to 0 to disable.")
     dataset_ratio: float = Field(default=0.7, description="Proportion of files randomly selected for training (rest used for validation)")
+    # DSBench data-analysis settings
+    dsbench_root: Optional[str] = Field(
+        default=None,
+        description="Path to the official DSBench checkout with data_analysis/data",
+    )
+    dsbench_docker_image: str = Field(
+        default="memq-dsbench:py310",
+        description="Docker image used to execute generated DSBench Python code",
+    )
+    dsbench_executor_timeout: int = Field(
+        default=300,
+        ge=1,
+        description="Timeout in seconds for each generated Python execution",
+    )
+    dsbench_max_output_chars: int = Field(
+        default=8000,
+        ge=512,
+        description="Maximum captured stdout/stderr characters per execution",
+    )
+    dsbench_judge_max_tokens: int = Field(
+        default=2048,
+        ge=1,
+        description="Maximum output tokens for the DSBench semantic judge",
+    )
+    self_rag_planner_max_tokens: int = Field(
+        default=4096,
+        ge=4096,
+        description="Initial output-token budget for the Self-RAG controller",
+    )
+    self_rag_reranker_max_tokens: int = Field(
+        default=8192,
+        ge=8192,
+        description="Initial output-token budget for the Self-RAG critic/reranker",
+    )
+    self_rag_max_retries: int = Field(
+        default=1,
+        ge=0,
+        le=4,
+        description="Retries for truncated or invalid Self-RAG JSON responses",
+    )
+    self_rag_log_max_chars: int = Field(
+        default=2000,
+        ge=0,
+        le=10000,
+        description="Maximum characters in one Self-RAG prompt-summary log line",
+    )
+    dsbench_task_max_retries: int = Field(
+        default=2,
+        ge=0,
+        le=5,
+        description="Retries for transient per-task DSBench inference errors",
+    )
+    dsbench_task_retry_backoff: float = Field(
+        default=2.0,
+        ge=0.0,
+        le=60.0,
+        description="Base exponential backoff in seconds for DSBench task retries",
+    )
+    dsbench_max_train_tasks: int = Field(
+        default=0,
+        ge=0,
+        description="Optional train-task cap for smoke tests (0 means all)",
+    )
+    dsbench_max_eval_tasks: int = Field(
+        default=0,
+        ge=0,
+        description="Optional validation-task cap for smoke tests (0 means all)",
+    )
+    dsbench_train_task_ids: list[str] = Field(
+        default_factory=list,
+        description="Optional exact DSBench sample IDs to use for training",
+    )
+    dsbench_eval_task_ids: list[str] = Field(
+        default_factory=list,
+        description="Optional exact DSBench sample IDs to use for validation",
+    )
     few_shot_path: str = Field(default='', description="Path for few-shot examples")
     bon: int = Field(default=0, description="Run BoN-evaluation on the val/test for N trails")
     # GPQA-specific parameters
@@ -264,6 +362,9 @@ class MemQConfig(BaseModel):
 
     # Component configurations
     llm: LLMConfig = Field(default_factory=LLMConfig)
+    llm_circuit_breaker: LLMCircuitBreakerConfig = Field(
+        default_factory=LLMCircuitBreakerConfig
+    )
     embedding: EmbeddingConfig = Field(default_factory=EmbeddingConfig)
     memory: MemoryConfig = Field(default_factory=MemoryConfig)
     environment: EnvironmentConfig = Field(default_factory=EnvironmentConfig)

@@ -1,0 +1,96 @@
+# MemQ template for DSBench Data Analysis.
+# Keep real credentials in a private runtime config outside the repository.
+
+llm:
+  provider: openai
+  api_key: YOUR_API_KEY_HERE
+  base_url: https://api.openai.com/v1
+  model: gpt-4o-mini
+  temperature: 0.0
+  max_tokens: 16384
+  memory_max_tokens: 8192
+
+llm_circuit_breaker:
+  enabled: true
+  failure_threshold: 3
+  failure_window: 30
+  probe_interval: 300
+  confirm_interval: 30
+  probe_successes: 2
+  max_pause: 3600
+  retry_delays: [1, 2, 5, 10]
+
+embedding:
+  provider: openai
+  api_key: YOUR_API_KEY_HERE
+  base_url: https://api.openai.com/v1
+  model: text-embedding-3-large
+  max_text_len: 8196
+
+memory:
+  build_strategy: proceduralization
+  retrieve_strategy: query
+  update_strategy: adjustment
+  k_retrieve: 5
+  max_keywords: 8
+  add_similarity_threshold: 0.9
+  user_id: dsbench_memq_user
+
+environment: {}
+
+experiment:
+  experiment_name: dsbench_memq_example
+  algorithm: memq
+  memrl_update_mode: batch
+  memq_update_mode: epoch
+  val_before_train: true
+  enable_value_driven: true
+  normalize_q: true
+  random_seed: 42
+  mode: train
+  task: dsbench
+  split_file: ""
+  train_valid_split: 0.8
+  num_epochs: 10
+  batch_size: 8
+  max_steps: 10
+  valid_interval: 1
+  dsbench_root: /path/to/DSBench
+  dsbench_docker_image: memq-dsbench:py310
+  dsbench_executor_timeout: 300
+  dsbench_max_output_chars: 8000
+  dsbench_judge_max_tokens: 2048
+  dsbench_max_train_tasks: 0
+  dsbench_max_eval_tasks: 0
+  dsbench_train_task_ids: []
+  dsbench_eval_task_ids: []
+  output_dir: ./results/dsbench
+  save_trajectories: true
+  save_memories: true
+  enable_logging: true
+  log_level: INFO
+  logger: tensorboard
+  swanlab_project: MemQ
+  swanlab_workspace: null
+
+rl_config:
+  epsilon: 0.1
+  tau: 0.0
+  alpha: 0.3
+  gamma: 0.5
+  lambd: 0.8
+  structural_max_depth: 4
+  q_init_pos: 0.66
+  q_init_neg: 0.66
+  q_floor: null
+  q_ceiling: null
+  success_reward: 1.0
+  failure_reward: 0.0
+  sim_threshold: 0.0
+  topk: 5
+  novelty_threshold: 0.85
+  q_min_threshold: -0.8
+  weight_sim: 0.7
+  weight_q: 0.3
+  normalize_dq: true
+  q_init_adaptive: true

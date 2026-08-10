@@ -6,10 +6,12 @@ for OpenAI and OpenAI-compatible services.
 """
 
 import json
+import random
 import re
-import json
 import threading
 import time
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 from pathlib import Path
 from typing import List, Dict, Any, Optional
 from openai import OpenAI
@@ -45,10 +47,11 @@ from .base import (
     BaseLLM,
     LLMError,
     is_retryable_api_error,
-    API_MAX_RETRIES,
-    API_RETRY_BASE_DELAY,
-    API_RETRY_MAX_DELAY,
-    get_retry_delay,
+)
+from .circuit_breaker import (
+    LLMCircuitBreaker,
+    LLMCircuitBreakerFatalError,
+    get_http_status,
 )
 
 
@@ -69,6 +72,7 @@ class OpenAILLM(BaseLLM):
         default_max_tokens: Optional[int] = None,
         token_log_dir: Optional[str] = None,
         token_log_path: Optional[str] = None,
+        circuit_breaker: Optional[LLMCircuitBreaker] = None,
         **kwargs: Any,
     ) -> None:
         """
@@ -92,6 +96,7 @@ class OpenAILLM(BaseLLM):
         self.base_url = base_url
         self.default_temperature = default_temperature
         self.default_max_tokens = default_max_tokens
+        self.circuit_breaker = circuit_breaker
         self.stream = kwargs.pop("stream", False)
         self._token_log_lock = threading.Lock()
         self._token_log_path = self._resolve_token_log_path(
@@ -102,7 +107,8 @@ class OpenAILLM(BaseLLM):
         self.total_completion_tokens = 0
 
         # Initialize OpenAI client
-        client_kwargs = {"api_key": api_key}
+        # Provider-level retry and the shared circuit breaker own all retries.
+        client_kwargs = {"api_key": api_key, "max_retries": 0}
         if base_url:
             client_kwargs["base_url"] = base_url
 
@@ -110,6 +116,59 @@ class OpenAILLM(BaseLLM):
             self.client = OpenAI(**client_kwargs)
         except Exception as e:
             raise LLMError(f"Failed to initialize OpenAI client: {e}")
+
+    def _health_probe(self) -> bool:
+        """Perform a minimal non-recursive health probe on the raw client."""
+
+        self.client.chat.completions.create(
+            model=self.model,
+            messages=[{"role": "user", "content": "Reply OK."}],
+            temperature=0,
+            max_tokens=8,
+            stream=False,
+        )
+        return True
+
+    @staticmethod
+    def _retry_after_seconds(error: BaseException) -> Optional[float]:
+        current: Optional[BaseException] = error
+        seen: set[int] = set()
+        while current is not None and id(current) not in seen:
+            seen.add(id(current))
+            response = getattr(current, "response", None)
+            headers = getattr(response, "headers", None)
+            if headers is not None:
+                value = headers.get("retry-after") or headers.get("Retry-After")
+                if value is not None:
+                    try:
+                        return max(0.0, float(value))
+                    except (TypeError, ValueError):
+                        try:
+                            target = parsedate_to_datetime(str(value))
+                            if target.tzinfo is None:
+                                target = target.replace(tzinfo=timezone.utc)
+                            return max(
+                                0.0,
+                                (target - datetime.now(timezone.utc)).total_seconds(),
+                            )
+                        except (TypeError, ValueError, OverflowError):
+                            pass
+            current = current.__cause__ or current.__context__
+        return None
+
+    def _retry_delays(self) -> tuple[float, ...]:
+        if self.circuit_breaker is not None:
+            return self.circuit_breaker.retry_delays
+        return (1.0, 2.0, 5.0, 10.0)
+
+    def _retry_delay(self, error: BaseException, attempt: int) -> float:
+        if get_http_status(error) == 429:
+            retry_after = self._retry_after_seconds(error)
+            if retry_after is not None:
+                return retry_after
+        delays = self._retry_delays()
+        base = delays[min(max(0, attempt - 1), len(delays) - 1)]
+        return base * random.uniform(0.8, 1.2)
 
     @staticmethod
     def _resolve_token_log_path(
@@ -257,8 +316,18 @@ class OpenAILLM(BaseLLM):
                 generation_kwargs[key] = value
 
         last_error: Optional[Exception] = None
-        for attempt in range(1, API_MAX_RETRIES + 1):
+        attempt = 0
+        max_attempts = len(self._retry_delays()) + 1
+        while True:
+            if self.circuit_breaker is not None:
+                observed_pause = self.circuit_breaker.wait_until_available(
+                    self._health_probe
+                )
+                if observed_pause:
+                    attempt = 0
+            attempt += 1
             try:
+                response = None
                 if self.stream:
                     # Streaming mode: collect chunks to avoid gateway timeout
                     stream_resp = self.client.chat.completions.create(
@@ -322,21 +391,21 @@ class OpenAILLM(BaseLLM):
                     )
                 except Exception:
                     logging.debug("Failed to log token usage", exc_info=True)
+                if self.circuit_breaker is not None:
+                    self.circuit_breaker.record_success()
                 if attempt > 1:
                     logging.info(
                         "LLM request succeeded on attempt %d/%d (model=%s)",
                         attempt,
-                        API_MAX_RETRIES,
+                        max_attempts,
                         self.model,
                     )
                 return content
+            except LLMCircuitBreakerFatalError:
+                raise
             except Exception as e:
                 last_error = e
-                status = None
-                try:
-                    status = getattr(getattr(e, "response", None), "status_code", None)
-                except Exception:
-                    pass
+                status = get_http_status(e)
                 try:
                     self._log_token_usage(
                         {
@@ -356,14 +425,21 @@ class OpenAILLM(BaseLLM):
                 except Exception:
                     logging.debug("Failed to log token usage on error", exc_info=True)
 
-                retryable = is_retryable_api_error(e)
-                if retryable and attempt < API_MAX_RETRIES:
-                    delay = get_retry_delay(attempt)
+                breaker_kind = None
+                if self.circuit_breaker is not None:
+                    breaker_kind = self.circuit_breaker.record_failure(e)
+                    if self.circuit_breaker.is_blocking:
+                        # The next loop iteration blocks before any real request.
+                        continue
+
+                retryable = is_retryable_api_error(e) or breaker_kind is not None
+                if retryable and attempt < max_attempts:
+                    delay = self._retry_delay(e, attempt)
                     logging.warning(
                         "LLM request failed (attempt %d/%d, model=%s, status=%s, error=%s). "
                         "Retrying in %.1fs... | %s",
                         attempt,
-                        API_MAX_RETRIES,
+                        max_attempts,
                         self.model,
                         status,
                         e.__class__.__name__,
@@ -376,7 +452,7 @@ class OpenAILLM(BaseLLM):
                 logging.error(
                     "LLM request failed (attempt %d/%d, model=%s, status=%s, error=%s, retryable=%s): %s",
                     attempt,
-                    API_MAX_RETRIES,
+                    max_attempts,
                     self.model,
                     status,
                     e.__class__.__name__,
@@ -385,10 +461,6 @@ class OpenAILLM(BaseLLM):
                     exc_info=True,
                 )
                 raise LLMError(f"Failed to generate response: {e}") from e
-
-        raise LLMError(
-            f"Failed to generate response after {API_MAX_RETRIES} attempts: {last_error}"
-        ) from last_error
 
     def get_token_usage(self) -> Dict[str, int]:
         """Get cumulative token usage for this provider instance."""

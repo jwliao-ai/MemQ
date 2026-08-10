@@ -52,6 +52,7 @@ from memq.service.strategies import (
     StrategyConfiguration,
 )
 from memq.providers.llm import OpenAILLM
+from memq.providers.circuit_breaker import build_shared_llm_circuit_breaker
 from memq.providers.embedding import OpenAIEmbedder
 from memq.run.llb_rl_runner import LLBRunner
 from memq.run.experiment_logger import sanitize_experiment_config
@@ -146,6 +147,10 @@ def main():
         # Optional JSONL tracing config (env vars take precedence).
         apply_trace_env_from_experiment_config(config.experiment)
 
+        circuit_breaker = build_shared_llm_circuit_breaker(
+            config.llm_circuit_breaker,
+            logger_obj=logger,
+        )
         llm_provider = OpenAILLM(
             api_key=config.llm.api_key,
             base_url=config.llm.base_url,
@@ -154,6 +159,7 @@ def main():
             default_max_tokens=config.llm.max_tokens,
             provider=config.llm.provider,
             api_version=config.llm.api_version,
+            circuit_breaker=circuit_breaker,
         )
         embedding_provider = OpenAIEmbedder(
             api_key=config.embedding.api_key,

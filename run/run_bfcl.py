@@ -16,6 +16,7 @@ sys.path.insert(0, str(PROJECT_ROOT))
 
 from memq.configs.config import MemQConfig
 from memq.providers.llm import OpenAILLM
+from memq.providers.circuit_breaker import build_shared_llm_circuit_breaker
 from memq.providers.embedding import OpenAIEmbedder
 from memq.service.memory_service import MemoryService
 from memq.service.strategies import (
@@ -116,6 +117,10 @@ def main() -> None:
         logger.info(f"Algorithm: {config.experiment.algorithm}")
 
         # Create providers (aligned with run_llb.py)
+        circuit_breaker = build_shared_llm_circuit_breaker(
+            config.llm_circuit_breaker,
+            logger_obj=logger,
+        )
         # llm_provider is used for memory operations (reflection),
         # NOT for BFCL inference (which uses its own handler with max_tokens).
         memory_max_tokens = config.llm.memory_max_tokens or config.llm.max_tokens
@@ -127,6 +132,7 @@ def main() -> None:
             default_max_tokens=memory_max_tokens,
             provider=config.llm.provider,
             api_version=config.llm.api_version,
+            circuit_breaker=circuit_breaker,
         )
         embedding_provider = OpenAIEmbedder(
             api_key=config.embedding.api_key,

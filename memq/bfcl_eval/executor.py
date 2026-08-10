@@ -49,8 +49,25 @@ def _install_capturing_interceptor() -> None:
     def _intercepted(self, inference_data: dict):
         collector = getattr(_capture_tl, "collector", None)
 
-        # Call the real _query_FC first to get the response
-        api_response = _real_query_FC(self, inference_data)
+        # The official BFCL handler bypasses OpenAILLM.generate. Gate it with
+        # the same process-wide breaker used by BFCL memory operations.
+        breaker = getattr(self, "_memq_circuit_breaker", None)
+        health_probe = getattr(self, "_memq_health_probe", None)
+        while True:
+            if breaker is not None and callable(health_probe):
+                breaker.wait_until_available(health_probe)
+            try:
+                api_response = _real_query_FC(self, inference_data)
+            except Exception as exc:
+                if breaker is not None:
+                    breaker.record_failure(exc)
+                    if breaker.is_blocking and callable(health_probe):
+                        continue
+                raise
+            else:
+                if breaker is not None:
+                    breaker.record_success()
+                break
 
         if collector is not None:
             def _ser(m):
@@ -127,6 +144,8 @@ def _get_handler(
     base_url: str,
     temperature: float = 0.0,
     max_tokens: Optional[int] = None,
+    circuit_breaker: Any = None,
+    health_probe: Any = None,
 ):
     """Create an official BFCL OpenAI handler (FC mode, native function calling).
 
@@ -147,6 +166,8 @@ def _get_handler(
         is_fc_model=True,  # Use native function calling (FC mode)
         max_tokens=max_tokens,
     )
+    handler._memq_circuit_breaker = circuit_breaker
+    handler._memq_health_probe = health_probe
     return handler
 
 

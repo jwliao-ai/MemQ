@@ -221,6 +221,8 @@ class BFCLRunner(BaseRunner):
             base_url=llm_base_url,
             temperature=llm_temperature,
             max_tokens=llm_max_tokens,
+            circuit_breaker=getattr(llm_provider, "circuit_breaker", None),
+            health_probe=getattr(llm_provider, "_health_probe", None),
         )
 
     def process_retrieve_mems(

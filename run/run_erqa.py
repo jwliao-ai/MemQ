@@ -22,6 +22,7 @@ from memq.service.strategies import (
     StrategyConfiguration,
 )
 from memq.providers.llm import OpenAILLM
+from memq.providers.circuit_breaker import build_shared_llm_circuit_breaker
 from memq.providers.embedding import OpenAIEmbedder
 from memq.run.erqa_runner import ERQARunner
 from memq.run.experiment_logger import sanitize_experiment_config
@@ -84,6 +85,10 @@ def main():
         logger.info("Configuration:\n%s", json.dumps(cfg_dict, indent=2, default=str))
 
         # Providers
+        circuit_breaker = build_shared_llm_circuit_breaker(
+            cfg.llm_circuit_breaker,
+            logger_obj=logger,
+        )
         llm_provider = OpenAILLM(
             api_key=cfg.llm.api_key,
             base_url=cfg.llm.base_url,
@@ -91,6 +96,7 @@ def main():
             default_temperature=(args.temperature if args.temperature is not None else cfg.llm.temperature),
             default_max_tokens=(args.max_tokens if args.max_tokens is not None else cfg.llm.max_tokens),
             stream=True,  # Avoid gateway timeout on multimodal requests
+            circuit_breaker=circuit_breaker,
         )
         embedding_provider = OpenAIEmbedder(
             api_key=cfg.embedding.api_key,

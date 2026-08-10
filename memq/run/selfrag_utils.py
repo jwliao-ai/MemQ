@@ -24,6 +24,8 @@ class SelfRAGRetrievalPlan:
     top_k: int
     retrieval_score: float
     rationale: str
+    fallback: bool = False
+    attempts: int = 1
 
 
 def is_selfrag_sampling_algorithm(algorithm: str) -> bool:
@@ -100,21 +102,19 @@ def log_self_rag_prompt_messages(
     phase: str,
     messages: Sequence[Dict[str, Any]],
 ) -> None:
-    """Log Self-RAG prompt messages for debugging."""
+    """Log a bounded, single-line summary of Self-RAG messages."""
     sid = _sample_label(sample_index)
-    logger_obj.info(f"[Self-RAG Prompt][sample={sid}][phase={phase}] BEGIN")
-    for idx, msg in enumerate(messages):
-        role = str(msg.get("role", "unknown") or "unknown")
-        content = msg.get("content", "")
-        if isinstance(content, str):
-            payload = content
-        else:
-            payload = summarize_messages_for_log([msg], max_items=8, max_text_chars=1000)
-        logger_obj.info(
-            f"[Self-RAG Prompt][sample={sid}][phase={phase}] "
-            f"[msg={idx}][role={role}]\n{payload}"
-        )
-    logger_obj.info(f"[Self-RAG Prompt][sample={sid}][phase={phase}] END")
+    payload = summarize_messages_for_log(
+        messages,
+        max_items=8,
+        max_text_chars=600,
+    )
+    logger_obj.info(
+        "[Self-RAG Prompt][sample=%s][phase=%s] summary=%s",
+        sid,
+        phase,
+        _truncate_text(payload, 4000).replace("\n", "\\n"),
+    )
 
 
 def log_self_rag_prompt_text(
@@ -122,13 +122,17 @@ def log_self_rag_prompt_text(
     sample_index: Any,
     phase: str,
     text: str,
+    max_chars: int = 2000,
 ) -> None:
-    """Log Self-RAG prompt text payload for debugging."""
+    """Log a bounded, single-line summary of a Self-RAG text payload."""
     sid = _sample_label(sample_index)
     logger_obj.info(
-        f"[Self-RAG Prompt][sample={sid}][phase={phase}] BEGIN\n"
-        f"{str(text or '')}\n"
-        f"[Self-RAG Prompt][sample={sid}][phase={phase}] END"
+        "[Self-RAG Prompt][sample=%s][phase=%s] summary=%s",
+        sid,
+        phase,
+        _truncate_text(str(text or ""), max(0, int(max_chars))).replace(
+            "\n", "\\n"
+        ),
     )
 
 
@@ -161,6 +165,8 @@ def plan_self_rag_retrieval(
     threshold: float = 0.5,
     sample_index: Any = None,
     logger_obj: Optional[logging.Logger] = None,
+    max_tokens: int = 4096,
+    max_retries: int = 1,
 ) -> SelfRAGRetrievalPlan:
     """Plan whether retrieval should be used for one sample."""
     safe_k = max(1, int(default_k))
@@ -193,54 +199,81 @@ def plan_self_rag_retrieval(
             messages=messages,
         )
 
-    try:
-        raw = llm_provider.generate(
-            messages=messages,
-            temperature=0.0,
-            max_tokens=180,
-        ).strip()
-        parsed = parse_json_object(raw)
-
-        use_retrieval_raw = parsed.get("use_retrieval", True)
-        if isinstance(use_retrieval_raw, str):
-            use_retrieval = use_retrieval_raw.strip().lower() in ("1", "true", "yes")
-        else:
-            use_retrieval = bool(use_retrieval_raw)
-
-        score_raw = parsed.get("retrieval_score", 0.5)
+    total_attempts = max(1, int(max_retries) + 1)
+    base_tokens = max(4096, int(max_tokens))
+    last_error: Optional[Exception] = None
+    for attempt_index in range(total_attempts):
+        token_budget = base_tokens * (2**attempt_index)
         try:
-            retrieval_score = float(score_raw)
-        except Exception:
-            retrieval_score = 0.5
-        retrieval_score = max(0.0, min(1.0, retrieval_score))
+            raw = llm_provider.generate(
+                messages=messages,
+                temperature=0.0,
+                max_tokens=token_budget,
+            ).strip()
+            parsed = parse_json_object(raw)
+            required = {"use_retrieval", "retrieval_score", "query", "top_k"}
+            missing = sorted(required - set(parsed))
+            if missing:
+                raise ValueError(
+                    f"planner JSON missing required keys: {missing}"
+                )
 
-        query = str(parsed.get("query", "") or "").strip() or task_description
-        top_k_raw = parsed.get("top_k", safe_k)
-        try:
-            top_k = int(top_k_raw)
-        except Exception:
-            top_k = safe_k
-        top_k = max(1, min(safe_k, top_k))
-        rationale = str(parsed.get("rationale", "") or "").strip()
+            use_retrieval_raw = parsed["use_retrieval"]
+            if isinstance(use_retrieval_raw, str):
+                use_retrieval = use_retrieval_raw.strip().lower() in (
+                    "1",
+                    "true",
+                    "yes",
+                )
+            else:
+                use_retrieval = bool(use_retrieval_raw)
 
-        use_retrieval = bool(use_retrieval) and retrieval_score >= safe_threshold
-        return SelfRAGRetrievalPlan(
-            use_retrieval=use_retrieval,
-            query=query,
-            top_k=top_k,
-            retrieval_score=retrieval_score,
-            rationale=rationale,
+            retrieval_score = float(parsed["retrieval_score"])
+            retrieval_score = max(0.0, min(1.0, retrieval_score))
+
+            query = str(parsed["query"] or "").strip() or task_description
+            top_k = max(1, min(safe_k, int(parsed["top_k"])))
+            rationale = str(parsed.get("rationale", "") or "").strip()
+
+            use_retrieval = (
+                bool(use_retrieval) and retrieval_score >= safe_threshold
+            )
+            return SelfRAGRetrievalPlan(
+                use_retrieval=use_retrieval,
+                query=query,
+                top_k=top_k,
+                retrieval_score=retrieval_score,
+                rationale=rationale,
+                fallback=False,
+                attempts=attempt_index + 1,
+            )
+        except Exception as exc:
+            last_error = exc
+            if logger_obj is not None:
+                logger_obj.warning(
+                    "[Self-RAG] planner attempt=%d/%d max_tokens=%d "
+                    "invalid_or_truncated_response=%s",
+                    attempt_index + 1,
+                    total_attempts,
+                    token_budget,
+                    _truncate_text(str(exc), 300).replace("\n", " "),
+                )
+
+    if logger_obj is not None:
+        logger_obj.error(
+            "[Self-RAG] planner fallback after %d attempts: %s",
+            total_attempts,
+            _truncate_text(str(last_error), 300).replace("\n", " "),
         )
-    except Exception as e:
-        if logger_obj is not None:
-            logger_obj.warning(f"[Self-RAG] Retrieval planning fallback: {e}")
-        return SelfRAGRetrievalPlan(
-            use_retrieval=True,
-            query=task_description,
-            top_k=safe_k,
-            retrieval_score=1.0,
-            rationale="fallback_default",
-        )
+    return SelfRAGRetrievalPlan(
+        use_retrieval=True,
+        query=task_description,
+        top_k=safe_k,
+        retrieval_score=1.0,
+        rationale="fallback_default",
+        fallback=True,
+        attempts=total_attempts,
+    )
 
 
 def rerank_self_rag_memories(
@@ -254,6 +287,8 @@ def rerank_self_rag_memories(
     w_rel: float = 1.0,
     w_sup: float = 1.0,
     w_use: float = 0.5,
+    max_tokens: int = 8192,
+    max_retries: int = 1,
 ) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
     """Rerank candidate memories using Self-RAG-style critique scoring."""
     if not retrieved_mems:
@@ -312,101 +347,120 @@ def rerank_self_rag_memories(
             messages=messages,
         )
 
-    try:
-        raw = llm_provider.generate(
-            messages=messages,
-            temperature=0.0,
-            max_tokens=max(320, min(1600, 140 * len(candidates))),
-        )
-        parsed = parse_json_object(raw)
-        rows = parsed.get("scores", [])
-        if not isinstance(rows, list):
-            rows = []
-
-        score_by_mem_id: Dict[str, float] = {}
-        diag_by_mem_id: Dict[str, Dict[str, Any]] = {}
-        for row in rows:
-            if not isinstance(row, dict):
-                continue
-            mem_id = str(row.get("memory_id", "") or "").strip()
-            if not mem_id:
-                continue
-            try:
-                relevance_raw = float(row.get("relevance", 0.0) or 0.0)
-            except Exception:
-                relevance_raw = 0.0
-            relevance = max(0.0, min(1.0, relevance_raw))
-
-            try:
-                support_raw = float(row.get("support", 0.0) or 0.0)
-            except Exception:
-                support_raw = 0.0
-            support = max(0.0, min(1.0, support_raw))
-
-            try:
-                utility_raw = float(row.get("utility", 3.0) or 3.0)
-            except Exception:
-                utility_raw = 3.0
-            utility = max(1.0, min(5.0, utility_raw))
-
-            utility_norm = (utility - 1.0) / 4.0
-            final_score = (
-                float(w_rel) * relevance
-                + float(w_sup) * support
-                + float(w_use) * utility_norm
+    total_attempts = max(1, int(max_retries) + 1)
+    base_tokens = max(8192, int(max_tokens))
+    last_error: Optional[Exception] = None
+    for attempt_index in range(total_attempts):
+        token_budget = base_tokens * (2**attempt_index)
+        try:
+            raw = llm_provider.generate(
+                messages=messages,
+                temperature=0.0,
+                max_tokens=token_budget,
             )
-            score_by_mem_id[mem_id] = final_score
-            diag_by_mem_id[mem_id] = {
-                "memory_id": mem_id,
-                "relevance": relevance,
-                "support": support,
-                "utility": utility,
-                "utility_norm": utility_norm,
-                "final_score": final_score,
-                "reason": str(row.get("reason", "") or ""),
-            }
+            parsed = parse_json_object(raw)
+            rows = parsed.get("scores")
+            if not isinstance(rows, list) or not rows:
+                raise ValueError("reranker JSON has no non-empty scores list")
 
-        scored_with_fallback: List[Tuple[float, Dict[str, Any]]] = []
-        diagnostics: List[Dict[str, Any]] = []
-        for mem in retrieved_mems:
-            mem_id = str(mem.get("memory_id", "") or "")
-            fallback_score = float(mem.get("score", 0.0) or 0.0)
-            final_score = score_by_mem_id.get(mem_id, fallback_score)
-            scored_with_fallback.append((final_score, mem))
-            diagnostics.append(
-                diag_by_mem_id.get(
-                    mem_id,
-                    {
-                        "memory_id": mem_id,
-                        "relevance": None,
-                        "support": None,
-                        "utility": None,
-                        "utility_norm": None,
-                        "final_score": final_score,
-                        "reason": "fallback_to_retrieval_score",
-                    },
+            expected_ids = {item["memory_id"] for item in candidates}
+            returned_ids = {
+                str(row.get("memory_id", "") or "").strip()
+                for row in rows
+                if isinstance(row, dict)
+            }
+            missing_ids = sorted(expected_ids - returned_ids)
+            if missing_ids:
+                raise ValueError(
+                    f"reranker JSON missing candidate IDs: {missing_ids}"
                 )
-            )
 
-        scored_with_fallback.sort(key=lambda x: x[0], reverse=True)
-        keep_k = max(1, min(int(top_k), len(scored_with_fallback)))
-        reranked = [mem for _, mem in scored_with_fallback[:keep_k]]
-        return reranked, diagnostics
-    except Exception as e:
-        if logger_obj is not None:
-            logger_obj.warning(f"[Self-RAG] Memory rerank fallback: {e}")
-        keep_k = max(1, min(int(top_k), len(retrieved_mems)))
-        fallback = retrieved_mems[:keep_k]
-        fallback_diag = [
-            {
-                "memory_id": str(m.get("memory_id", "") or ""),
-                "relevance": None,
-                "support": None,
-                "utility": None,
-                "utility_norm": None,
-                "final_score": float(m.get("score", 0.0) or 0.0),
-                "reason": "rerank_error_fallback",
-            }
-            for m in fallback
-        ]
-        return fallback, fallback_diag
+            score_by_mem_id: Dict[str, float] = {}
+            diag_by_mem_id: Dict[str, Dict[str, Any]] = {}
+            for row in rows:
+                if not isinstance(row, dict):
+                    continue
+                mem_id = str(row.get("memory_id", "") or "").strip()
+                if not mem_id:
+                    continue
+                relevance = max(
+                    0.0,
+                    min(1.0, float(row.get("relevance", 0.0) or 0.0)),
+                )
+
+                support = max(
+                    0.0,
+                    min(1.0, float(row.get("support", 0.0) or 0.0)),
+                )
+
+                utility = max(
+                    1.0,
+                    min(5.0, float(row.get("utility", 3.0) or 3.0)),
+                )
+
+                utility_norm = (utility - 1.0) / 4.0
+                final_score = (
+                    float(w_rel) * relevance
+                    + float(w_sup) * support
+                    + float(w_use) * utility_norm
+                )
+                score_by_mem_id[mem_id] = final_score
+                diag_by_mem_id[mem_id] = {
+                    "memory_id": mem_id,
+                    "relevance": relevance,
+                    "support": support,
+                    "utility": utility,
+                    "utility_norm": utility_norm,
+                    "final_score": final_score,
+                    "reason": str(row.get("reason", "") or ""),
+                    "fallback": False,
+                    "attempts": attempt_index + 1,
+                }
+
+            scored: List[Tuple[float, Dict[str, Any]]] = []
+            diagnostics: List[Dict[str, Any]] = []
+            for mem in retrieved_mems:
+                mem_id = str(mem.get("memory_id", "") or "")
+                final_score = score_by_mem_id[mem_id]
+                scored.append((final_score, mem))
+                diagnostics.append(diag_by_mem_id[mem_id])
+
+            scored.sort(key=lambda x: x[0], reverse=True)
+            keep_k = max(1, min(int(top_k), len(scored)))
+            reranked = [mem for _, mem in scored[:keep_k]]
+            return reranked, diagnostics
+        except Exception as exc:
+            last_error = exc
+            if logger_obj is not None:
+                logger_obj.warning(
+                    "[Self-RAG] reranker attempt=%d/%d max_tokens=%d "
+                    "invalid_or_truncated_response=%s",
+                    attempt_index + 1,
+                    total_attempts,
+                    token_budget,
+                    _truncate_text(str(exc), 300).replace("\n", " "),
+                )
+
+    if logger_obj is not None:
+        logger_obj.error(
+            "[Self-RAG] reranker fallback after %d attempts: %s",
+            total_attempts,
+            _truncate_text(str(last_error), 300).replace("\n", " "),
+        )
+    keep_k = max(1, min(int(top_k), len(retrieved_mems)))
+    fallback = retrieved_mems[:keep_k]
+    fallback_diag = [
+        {
+            "memory_id": str(m.get("memory_id", "") or ""),
+            "relevance": None,
+            "support": None,
+            "utility": None,
+            "utility_norm": None,
+            "final_score": float(m.get("score", 0.0) or 0.0),
+            "reason": "rerank_error_fallback",
+            "fallback": True,
+            "attempts": total_attempts,
+        }
+        for m in fallback
+    ]
+    return fallback, fallback_diag

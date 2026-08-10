@@ -19,6 +19,7 @@ from memq.service.strategies import (
     StrategyConfiguration,
 )
 from memq.providers.llm import OpenAILLM
+from memq.providers.circuit_breaker import build_shared_llm_circuit_breaker
 from memq.providers.embedding import OpenAIEmbedder
 from memq.run.gpqa_runner import GPQARunner
 from memq.run.experiment_logger import sanitize_experiment_config
@@ -115,6 +116,10 @@ def main() -> None:
         )
 
         # --- 3. Create LLM provider ---
+        circuit_breaker = build_shared_llm_circuit_breaker(
+            config.llm_circuit_breaker,
+            logger_obj=logger,
+        )
         llm_provider = OpenAILLM(
             api_key=config.llm.api_key,
             base_url=config.llm.base_url,
@@ -123,6 +128,7 @@ def main() -> None:
             default_max_tokens=config.llm.max_tokens,
             provider=config.llm.provider,
             api_version=config.llm.api_version,
+            circuit_breaker=circuit_breaker,
         )
 
         # --- 4. Create Embedding provider ---

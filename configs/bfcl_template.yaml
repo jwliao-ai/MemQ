@@ -9,6 +9,16 @@ llm:
   temperature: 0.0
   max_tokens: 4096
 
+llm_circuit_breaker:
+  enabled: true
+  failure_threshold: 3
+  failure_window: 30
+  probe_interval: 300
+  confirm_interval: 30
+  probe_successes: 2
+  max_pause: 3600
+  retry_delays: [1, 2, 5, 10]
+
 embedding:
   provider: openai
   api_key: YOUR_API_KEY_HERE
