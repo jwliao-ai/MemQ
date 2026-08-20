@@ -63,7 +63,11 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--config", required=True)
     parser.add_argument("--prompts", required=True)
     parser.add_argument("--output", required=True)
-    parser.add_argument("--mode", choices=("simple", "patch"), default="simple")
+    parser.add_argument(
+        "--mode",
+        choices=("simple", "patch", "compact_patch"),
+        default="simple",
+    )
     parser.add_argument(
         "--sample",
         action="append",
@@ -146,6 +150,39 @@ def apply_credit_assignment_patch(
         return before, f"rejected: {exc}", None
 
 
+def credit_assignment_section(criterion: str) -> str:
+    match = re.search(r"(?ms)^CREDIT_ASSIGNMENT\s*:\s*.*\Z", criterion)
+    return match.group(0).strip() if match else "CREDIT_ASSIGNMENT:"
+
+
+def compact_patch_prompt(before: str, evidence: dict[str, Any]) -> str:
+    comparisons = []
+    for rollout in evidence.get("rollouts", []):
+        outcome = dict(rollout.get("outcome") or {})
+        comparisons.append(
+            "ROLLOUT {order} — reward={reward}\n{summary}".format(
+                order=rollout.get("order"),
+                reward=outcome.get("partial_credit"),
+                summary=str(rollout.get("q_prev") or ""),
+            )
+        )
+    return """
+Update only the general credit-assignment principle using the reward contrast.
+The rollout summaries are evidence, not wording to copy. Replace every concrete
+example with an abstract role such as target object, explicit evidence, required
+state, or plausible alternative. Return the JSON patch requested by the system.
+
+CURRENT SECTION
+{section}
+
+REWARD-GRADED ROLLOUT SUMMARIES
+{comparisons}
+""".strip().format(
+        section=credit_assignment_section(before),
+        comparisons="\n\n".join(comparisons),
+    )
+
+
 def load_samples(path: Path, requested: set[tuple[str, int]]) -> list[dict[str, Any]]:
     found: dict[tuple[str, int], dict[str, Any]] = {}
     with path.open(encoding="utf-8") as handle:
@@ -196,24 +233,30 @@ def main() -> None:
         historical_response = str(row.get("response") or "")
         reward_spread = max(rewards) - min(rewards)
         patch = None
-        if args.mode == "patch" and reward_spread == 0:
+        if args.mode in {"patch", "compact_patch"} and reward_spread == 0:
             response = "<CODE_NOOP reason=zero_reward_spread>"
             candidate = before
             update_status = "code_noop_zero_spread"
         else:
-            system_prompt = (
-                PATCH_SYSTEM_PROMPT if args.mode == "patch" else SIMPLE_SYSTEM_PROMPT
+            is_patch = args.mode in {"patch", "compact_patch"}
+            system_prompt = PATCH_SYSTEM_PROMPT if is_patch else SIMPLE_SYSTEM_PROMPT
+            user_prompt = (
+                compact_patch_prompt(before, evidence)
+                if args.mode == "compact_patch"
+                else str(row.get("user_prompt") or "")
             )
             response = provider.generate_with_role(
                 [
                     {"role": "system", "content": system_prompt},
-                    {"role": "user", "content": str(row.get("user_prompt") or "")},
+                    {"role": "user", "content": user_prompt},
                 ],
                 usage_role=f"critic_prompt_replay_{args.mode}",
                 temperature=0.0,
-                max_tokens=(800 if args.mode == "patch" else int(config.vpi.textgrad_max_tokens)),
+                max_tokens=(
+                    2000 if is_patch else int(config.vpi.textgrad_max_tokens)
+                ),
             )
-            if args.mode == "patch":
+            if is_patch:
                 candidate, update_status, patch = apply_credit_assignment_patch(
                     before, response
                 )
@@ -228,6 +271,11 @@ def main() -> None:
             "rewards": rewards,
             "reward_spread": reward_spread,
             "prompt_chars": len(str(row.get("user_prompt") or "")),
+            "trial_prompt_chars": (
+                len(compact_patch_prompt(before, evidence))
+                if args.mode == "compact_patch"
+                else len(str(row.get("user_prompt") or ""))
+            ),
             "prompt_sha256": hashlib.sha256(
                 str(row.get("user_prompt") or "").encode("utf-8")
             ).hexdigest(),
@@ -237,7 +285,9 @@ def main() -> None:
             "historical_metrics": metrics(before, historical_candidate),
             "mode": args.mode,
             "trial_system_prompt": (
-                PATCH_SYSTEM_PROMPT if args.mode == "patch" else SIMPLE_SYSTEM_PROMPT
+                PATCH_SYSTEM_PROMPT
+                if args.mode in {"patch", "compact_patch"}
+                else SIMPLE_SYSTEM_PROMPT
             ),
             "trial_response": response,
             "trial_candidate": candidate,
