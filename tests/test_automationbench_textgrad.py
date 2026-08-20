@@ -1,0 +1,596 @@
+from __future__ import annotations
+
+import json
+from types import SimpleNamespace
+
+from memq.automationbench_eval.reflection_diagnostics import (
+    build_reflection_diagnostics,
+    validate_public_diagnostics,
+    validate_reflection_diagnostics,
+)
+from memq.vpi.critic import RegionalTextGradCritic, TextualValueSignal
+from memq.vpi.controller import VPIController
+from memq.vpi.prompts import TRAJECTORY_Q_SYSTEM
+from memq.vpi.textgrad_engine import ProviderTextGradEngine
+
+
+INITIAL_CRITERION = """TRAJECTORY_VALUE_CRITERION:
+Judge the public execution trace.
+
+GOAL_COMPLETION:
+Verify requested state changes.
+
+EVIDENCE_SUFFICIENCY:
+Require observable tool evidence.
+
+SUCCESS_CAUSES:
+Credit actions that establish the requested state.
+
+FAILURE_CAUSES:
+Detect omissions and failed calls.
+
+CRITICAL_ASSUMPTIONS:
+Treat guessed identifiers as unresolved.
+
+VERIFICATION_REQUIREMENTS:
+Verify consequential mutations.
+
+EFFICIENCY_AND_RISK:
+Avoid destructive or irrelevant changes.
+
+CREDIT_ASSIGNMENT:
+Learn decisions supported by the available evidence."""
+
+
+class NoCallLLM:
+    model = "fake"
+
+    @staticmethod
+    def generate(*_args, **_kwargs):
+        raise AssertionError("unified AutomationBench update must use one TGD step")
+
+
+class CaptureOptimizer:
+    def __init__(self, variable, *, replacement=None):
+        self.variable = variable
+        self.replacement = replacement
+        self.calls = 0
+        self.evidence = None
+
+    def step(self):
+        self.calls += 1
+        gradient = next(iter(self.variable.gradients))
+        self.evidence = json.loads(str(gradient.value))
+        self.variable.set_value(
+            self.replacement
+            or str(self.variable.value).replace(
+                "Detect omissions and failed calls.",
+                "Detect omitted requirements, failed calls, and invalid arguments.",
+            )
+        )
+
+    @staticmethod
+    def zero_grad():
+        return None
+
+
+def diagnostics(score=0.25, *, with_assertions=False):
+    value = {
+        "schema_version": "automationbench_public_reflection_v2",
+        "evidence_scope": "public_trajectory_and_aggregate_reward_only",
+        "exact_success": score == 1.0,
+        "partial_credit": score,
+        "steps": 3,
+        "max_steps": 50,
+        "step_limit_hit": False,
+        "success_conditioned_step_efficiency": (
+            0.94 if score == 1.0 else None
+        ),
+        "aborted": False,
+        "tool_error_summary": [],
+        "action_summary": {
+            "attempted": 2,
+            "succeeded": 1,
+            "failed": 1,
+            "methods": {"POST": 2},
+            "services": {"gmail": 2},
+        },
+        "mutation_summary": {
+            "attempted": 2,
+            "succeeded": 1,
+            "failed": 1,
+            "methods": {"POST": 2},
+        },
+    }
+    if with_assertions:
+        value["schema_version"] = "automationbench_verifier_reflection_v1"
+        value["evidence_scope"] = (
+            "public_trajectory_aggregate_reward_and_benchmark_assertions"
+        )
+        value["benchmark_assertions"] = [{
+            "type": "record_updated",
+            "passed": score >= 0.5,
+            "excluded": False,
+            "params": {"field": "status", "value": "qualified"},
+        }]
+        validate_reflection_diagnostics(value)
+    else:
+        validate_public_diagnostics(value)
+    return value
+
+
+def make_critic():
+    llm = NoCallLLM()
+    return RegionalTextGradCritic(
+        region_id=3,
+        initial_dimensions=INITIAL_CRITERION,
+        llm_provider=llm,
+        engine=ProviderTextGradEngine(llm, max_tokens=256),
+        trajectory_q_mode=True,
+        textual_update_mode="direct_td_batch",
+        textual_feedback_mode="automationbench_public",
+        automationbench_unified_textgrad_update=True,
+    )
+
+
+def test_public_diagnostics_ignore_hidden_verifier_payload():
+    output = {
+        "reward": 0.25,
+        "metrics": {"task_completed_correctly": 0.0},
+        "_assertion_results": [{"expected_value": "DO_NOT_LEAK"}],
+        "_end_state": {"target_state": "DO_NOT_LEAK"},
+        "completion": [
+            {
+                "role": "assistant",
+                "tool_calls": [{
+                    "id": "c1",
+                    "function": {
+                        "name": "api_fetch",
+                        "arguments": json.dumps({
+                            "method": "POST",
+                            "url": "https://gmail.example/messages/1/modify",
+                            "body": {"removeLabelIds": ["UNREAD"]},
+                        }),
+                    },
+                }],
+            },
+            {
+                "role": "tool",
+                "tool_call_id": "c1",
+                "content": json.dumps({"ok": True}),
+            },
+        ],
+    }
+    result = build_reflection_diagnostics(output=output, max_steps=50)
+    serialized = json.dumps(result)
+    assert result["partial_credit"] == 0.25
+    assert result["success_conditioned_step_efficiency"] is None
+    assert result["mutation_summary"]["gmail_messages_marked_read"] == 1
+    assert "DO_NOT_LEAK" not in serialized
+    assert "assertion" not in serialized
+    assert "target_state" not in serialized
+
+
+def test_verifier_diagnostics_include_partial_credit_and_assertion_results():
+    output = {
+        "reward": 0.25,
+        "metrics": {"task_completed_correctly": 0.0},
+        "_assertion_results": [{
+            "type": "record_updated",
+            "passed": False,
+            "excluded": False,
+            "params": {"field": "status", "value": "qualified"},
+        }],
+        "_end_state": {"secret": "DO_NOT_COPY_THE_WORLD"},
+        "completion": [],
+    }
+    result = build_reflection_diagnostics(
+        output=output,
+        max_steps=50,
+        include_benchmark_assertions=True,
+    )
+    assert result["partial_credit"] == 0.25
+    assert result["benchmark_assertions"] == [{
+        "type": "record_updated",
+        "passed": False,
+        "excluded": False,
+        "params": {"field": "status", "value": "qualified"},
+    }]
+    assert "DO_NOT_COPY_THE_WORLD" not in json.dumps(result)
+
+
+def test_step_efficiency_is_defined_only_after_exact_success():
+    output = {
+        "reward": 1.0,
+        "metrics": {"task_completed_correctly": 1.0},
+        "_perf": {"model_calls": 10},
+        "completion": [],
+    }
+    result = build_reflection_diagnostics(output=output, max_steps=50)
+    assert result["success_conditioned_step_efficiency"] == 0.8
+
+
+def test_automationbench_single_uses_one_raw_public_evidence_tgd_step():
+    critic = make_critic()
+    optimizer = CaptureOptimizer(critic.criterion)
+    critic.textual_optimizer = optimizer
+    signal = TextualValueSignal(
+        task_id="sales.example",
+        task="Process the account safely",
+        state="Process the account safely",
+        action="tool trace",
+        trajectory="PUBLIC TRAJECTORY",
+        terminal_reward=0.25,
+        textual_value="REWARD-BLIND Q_PREV",
+        step_index=2,
+        total_steps=3,
+        outcome_feedback={
+            "clipped_score": 0.25,
+            "reflection_diagnostics": diagnostics(),
+        },
+    )
+    assert critic.update_textual([signal], audit_context={"epoch": 1})
+    assert optimizer.calls == 1
+    assert optimizer.evidence["update_kind"] == "single"
+    assert len(optimizer.evidence["rollouts"]) == 1
+    assert optimizer.evidence["rollouts"][0]["q_prev"] == "REWARD-BLIND Q_PREV"
+
+
+def test_automationbench_epoch_end_single_uses_unified_path_without_td_prepass():
+    class Critic:
+        def __init__(self):
+            self.last_unified_update = {}
+
+        def update_textual(self, signals, audit_context):
+            assert len(signals) == 1
+            assert audit_context["single_trajectory_update"] is True
+            self.last_unified_update = {
+                "status": "changed",
+                "changed_axes": [],
+                "abstained_axes": [],
+                "preserved_axes": [],
+            }
+            return True
+
+    controller = VPIController.__new__(VPIController)
+    controller.config = SimpleNamespace(
+        healthbench_unified_textgrad_update=False,
+        automationbench_unified_textgrad_update=True,
+        max_workers=1,
+    )
+    controller.textual_signal_buffers = {
+        0: [
+            TextualValueSignal(
+                task_id="sales.example",
+                task="Process the account safely",
+                state="Process the account safely",
+                action="tool trace",
+                trajectory="PUBLIC TRAJECTORY",
+                terminal_reward=0.25,
+                textual_value="REWARD-BLIND Q_PREV",
+                step_index=2,
+                total_steps=3,
+                outcome_feedback={
+                    "clipped_score": 0.25,
+                    "reflection_diagnostics": diagnostics(),
+                },
+            )
+        ]
+    }
+    controller.critics = {0: Critic()}
+    controller.batch_count = 0
+    controller.update_count = 0
+    controller.last_single_textgrad_stats = {}
+    controller._compute_textual_td = lambda *_args, **_kwargs: (_ for _ in ()).throw(
+        AssertionError("unified AutomationBench Single must not run a TD pre-pass")
+    )
+    controller._record_critic_update = lambda *_args, **_kwargs: None
+
+    changed, consumed = controller._update_epoch_end_single_td_critics(epoch=1)
+
+    assert (changed, consumed) == (1, 1)
+    assert controller.last_single_textgrad_stats["critic_attempted"] == 1
+    assert controller.last_single_textgrad_stats["critic_changed"] == 1
+
+
+def test_automationbench_group_uses_latest_task_local_public_window_only():
+    critic = make_critic()
+    optimizer = CaptureOptimizer(critic.criterion)
+    critic.textual_optimizer = optimizer
+    versions = [{
+        "epoch": epoch,
+        "query": "same public task",
+        "response": f"trajectory-{epoch}",
+        "q_text": f"q-prev-{epoch}",
+        "clipped_score": 0.25 * epoch,
+        "reflection_diagnostics": diagnostics(0.25 * epoch),
+        "retrieved_memories": [{"content": "SECRET MEMORY BODY"}],
+    } for epoch in range(1, 5)]
+    assert critic.update_textual_from_contrasts(
+        {"sales.example": versions},
+        audit_context={
+            "epoch": 4,
+            "group_task_id": "sales.example",
+            "regional_peer_task_ids": ["sales.example", "sales.peer"],
+        },
+    )
+    assert optimizer.calls == 1
+    assert optimizer.evidence["update_kind"] == "group"
+    assert [item["order"] for item in optimizer.evidence["rollouts"]] == [1, 2, 3, 4]
+    assert optimizer.evidence["regional_scope"] == {
+        "shared_criterion": True,
+        "peer_task_ids": ["sales.example", "sales.peer"],
+    }
+    serialized = json.dumps(optimizer.evidence)
+    assert "SECRET MEMORY BODY" not in serialized
+    assert "retrieved_memories" not in serialized
+
+
+def test_automationbench_group_exposes_partial_credit_and_assertions_to_tgd():
+    critic = make_critic()
+    optimizer = CaptureOptimizer(critic.criterion)
+    critic.textual_optimizer = optimizer
+    versions = [{
+        "epoch": epoch,
+        "query": "same task",
+        "response": f"trajectory-{epoch}",
+        "q_text": f"q-prev-{epoch}",
+        "clipped_score": 0.25 * epoch,
+        "reflection_diagnostics": diagnostics(
+            0.25 * epoch, with_assertions=True
+        ),
+    } for epoch in range(1, 3)]
+    assert critic.update_textual_from_contrasts(
+        {"sales.example": versions},
+        audit_context={"epoch": 2, "group_task_id": "sales.example"},
+    )
+    first = optimizer.evidence["rollouts"][0]["outcome"]
+    assert first["partial_credit"] == 0.25
+    assert first["benchmark_assertions"][0]["type"] == "record_updated"
+    assert "sole TextGrad optimization variable" in optimizer.evidence["contract"]
+    assert "sole TextGrad optimization variable" in critic.criterion.role_description
+
+
+def test_task_specific_optimizer_output_is_not_hard_blocked():
+    critic = make_critic()
+    before = str(critic.criterion.value)
+    optimizer = CaptureOptimizer(
+        critic.criterion,
+        replacement=before.replace(
+            "Detect omissions and failed calls.",
+            "Use partial_credit as the forward decision input.",
+        ),
+    )
+    critic.textual_optimizer = optimizer
+    signal = TextualValueSignal(
+        task_id="sales.example",
+        task="task",
+        state="task",
+        action="trace",
+        trajectory="trace",
+        terminal_reward=0.25,
+        textual_value="q",
+        step_index=0,
+        total_steps=1,
+        outcome_feedback={
+            "clipped_score": 0.25,
+            "reflection_diagnostics": diagnostics(),
+        },
+    )
+    assert critic.update_textual([signal], audit_context={"epoch": 1})
+    assert "partial_credit" in str(critic.criterion.value)
+    assert critic.last_unified_update["status"] == "changed"
+
+
+def test_automationbench_group_history_progresses_to_recent_four():
+    controller = VPIController.__new__(VPIController)
+    controller.config = SimpleNamespace(
+        automationbench_unified_textgrad_update=True,
+        automationbench_task_group_textgrad=True,
+        automationbench_group_size=4,
+        healthbench_self_batch_enabled=False,
+    )
+    controller.trajectory_versions_by_task_id = {}
+    lengths = []
+    for epoch in range(1, 6):
+        controller._record_trajectory_version({
+            "sample_index": "sales.example",
+            "task_description": "same task",
+            "actor_response": f"trajectory-{epoch}",
+            "vpi_q_text": f"q-{epoch}",
+            "vpi_region_id": 7,
+            "retrieved_mems": {
+                "automationbench": [{"memory_id": f"m-{epoch}"}]
+            },
+            "vpi_outcome_feedback": {
+                "clipped_score": epoch / 10,
+                "reflection_diagnostics": diagnostics(epoch / 10),
+            },
+        }, epoch=epoch)
+        lengths.append(len(
+            controller.trajectory_versions_by_task_id["sales.example"]
+        ))
+    assert lengths == [1, 2, 3, 4, 4]
+    assert [
+        item["epoch"]
+        for item in controller.trajectory_versions_by_task_id["sales.example"]
+    ] == [2, 3, 4, 5]
+
+
+def test_automationbench_random_group_keeps_history_and_always_includes_current():
+    controller = VPIController.__new__(VPIController)
+    controller.seed = 42
+    controller.config = SimpleNamespace(
+        automationbench_unified_textgrad_update=True,
+        automationbench_task_group_textgrad=True,
+        automationbench_group_size=4,
+        automationbench_group_sampling="current_plus_uniform_history",
+        automationbench_group_history_size=0,
+        healthbench_self_batch_enabled=False,
+    )
+    controller.trajectory_versions_by_task_id = {}
+    for epoch in range(1, 9):
+        controller._record_trajectory_version({
+            "sample_index": "sales.example",
+            "task_description": "same task",
+            "actor_response": f"trajectory-{epoch}",
+            "vpi_q_text": f"q-{epoch}",
+            "vpi_region_id": 7,
+            "retrieved_mems": {
+                "automationbench": [{"memory_id": f"m-{epoch}"}]
+            },
+            "vpi_outcome_feedback": {
+                "clipped_score": epoch / 10,
+                "reflection_diagnostics": diagnostics(epoch / 10),
+            },
+        }, epoch=epoch)
+
+    history = controller.trajectory_versions_by_task_id["sales.example"]
+    first = controller._sample_automationbench_group_versions(
+        task_id="sales.example", versions=history, epoch=8
+    )
+    second = controller._sample_automationbench_group_versions(
+        task_id="sales.example", versions=history, epoch=8
+    )
+
+    assert len(history) == 8
+    assert [item["epoch"] for item in first] == [item["epoch"] for item in second]
+    assert len(first) == 4
+    assert first[-1]["epoch"] == 8
+    assert len({item["epoch"] for item in first}) == 4
+
+
+def test_automationbench_same_region_task_groups_apply_serially():
+    calls = []
+
+    class Critic:
+        last_unified_update = {}
+
+        def update_textual_from_contrasts(self, groups, *, audit_context):
+            task_id = next(iter(groups))
+            calls.append((task_id, audit_context["regional_peer_task_ids"]))
+            self.last_unified_update = {"status": "changed"}
+            return True
+
+    controller = VPIController.__new__(VPIController)
+    controller.config = SimpleNamespace(
+        automationbench_group_size=4,
+        max_workers=4,
+    )
+    controller.trajectory_versions_by_task_id = {
+        task_id: [{
+            "epoch": epoch,
+            "query": task_id,
+            "response": f"trajectory-{epoch}",
+            "q_text": f"q-{epoch}",
+            "clipped_score": 0.5,
+            "reflection_diagnostics": diagnostics(0.5),
+            "region_id": 3,
+            "retrieved_memory_ids": [],
+        } for epoch in (1, 2)]
+        for task_id in ("sales.b", "sales.a")
+    }
+    controller.contrast_fingerprint_by_task_id = {}
+    controller.last_group_advantage_stats = {}
+    controller.critics = {3: Critic()}
+    controller.batch_count = 1
+    controller.update_count = 0
+    recorded = []
+    controller._record_critic_update = (
+        lambda region_id, mechanism: recorded.append((region_id, mechanism))
+    )
+
+    changed, failed = controller._flush_automationbench_task_groups(epoch=2)
+    assert changed == 2
+    assert failed == []
+    assert calls == [
+        ("sales.a", ["sales.a", "sales.b"]),
+        ("sales.b", ["sales.a", "sales.b"]),
+    ]
+    assert recorded == [(3, "automationbench_task_group_textgrad")]
+
+
+def test_trajectory_q_prompt_gates_shared_criterion_by_current_query():
+    assert "shared by multiple tasks" in TRAJECTORY_Q_SYSTEM
+    assert "never\npredict failure merely because" in TRAJECTORY_Q_SYSTEM
+    assert "different task represented in" in TRAJECTORY_Q_SYSTEM
+
+
+def test_automationbench_group_change_marks_region_for_epoch_end_q_refresh():
+    controller = VPIController.__new__(VPIController)
+    controller.critic_update_events = 0
+    controller.critic_update_events_by_region = {}
+    controller.critic_update_events_by_mechanism = {
+        "automationbench_task_group_textgrad": 0
+    }
+    controller.textual_regions_updated_this_epoch = set()
+
+    controller._record_critic_update(7, "automationbench_task_group_textgrad")
+
+    assert controller.textual_regions_updated_this_epoch == {7}
+
+
+def test_automationbench_textgrad_memory_q_text_is_refreshable():
+    payload = {
+        "id": "m1",
+        "memory": "old q",
+        "metadata": {
+            "source_algorithm": "memrl_textgrad_rerank",
+            "vpi_region_id": 3,
+            "vpi_critic_version": 1,
+            "vpi_source_query": "Process the account",
+            "vpi_source_trajectory": "ASSISTANT: inspect\nTOOL: ok",
+        },
+    }
+
+    class Store:
+        def __init__(self):
+            self.payload = payload
+            self.added = []
+
+        def get_all(self):
+            return [self.payload]
+
+        def get(self, memory_id):
+            return self.payload if memory_id == "m1" else None
+
+        def update(self, memory_id, update):
+            assert memory_id == "m1"
+            self.payload.update(update)
+
+        def add(self, memory_id, vector, value):
+            self.added.append((memory_id, vector, value))
+
+    critic = SimpleNamespace(
+        version=2,
+        evaluate_trajectory_q_variable=lambda *_args, **_kwargs: SimpleNamespace(
+            value="Q_TEXT:\nAPPLICABILITY:\nUSE_WHEN: account mutation\nAVOID_WHEN: read-only task"
+        ),
+    )
+    controller = VPIController.__new__(VPIController)
+    controller.memory_service = SimpleNamespace(
+        _store=Store(),
+        latest_memory_per_query=False,
+        dict_memory={},
+        query_embeddings={},
+        _update_q_max=lambda: None,
+    )
+    controller.embedding_provider = SimpleNamespace(
+        embed_single=lambda _text: [0.2]
+    )
+    controller.config = SimpleNamespace(max_workers=1, reeval_recent_limit=0)
+    controller.critics = {3: critic}
+    controller._last_reevaluation_stats = {}
+
+    changed = controller.reestimate_stale_memories(
+        region_ids=[3],
+        recent_limit=0,
+        phase="test_epoch_end",
+    )
+
+    assert changed == 1
+    metadata = controller.memory_service._store.payload["metadata"]
+    assert metadata["textual_guidance"].startswith("Q_TEXT:")
+    assert metadata["vpi_critic_version"] == 2
+    assert "account mutation" in metadata["vpi_retrieval_embedding_text"]
+    assert controller.memory_service._store.added[0][0] == "m1"
