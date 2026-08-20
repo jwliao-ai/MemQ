@@ -8,7 +8,11 @@ from memq.automationbench_eval.reflection_diagnostics import (
     validate_public_diagnostics,
     validate_reflection_diagnostics,
 )
-from memq.vpi.critic import RegionalTextGradCritic, TextualValueSignal
+from memq.vpi.critic import (
+    AUTOMATIONBENCH_UNIFIED_EVIDENCE_CONTRACT,
+    RegionalTextGradCritic,
+    TextualValueSignal,
+)
 from memq.vpi.controller import VPIController
 from memq.vpi.prompts import TRAJECTORY_Q_SYSTEM
 from memq.vpi.textgrad_engine import ProviderTextGradEngine
@@ -131,6 +135,26 @@ def make_critic():
         textual_feedback_mode="automationbench_public",
         automationbench_unified_textgrad_update=True,
     )
+
+
+def test_automationbench_optimizer_prompt_is_minimal_and_conservative():
+    critic = make_critic()
+    system_prompt = critic.textual_optimizer.optimizer_system_prompt
+    constraints = critic.textual_optimizer.constraints
+    normalized_system_prompt = " ".join(system_prompt.split())
+
+    assert "persistent shared regional" in normalized_system_prompt
+    assert "preserve the current criterion by default" in normalized_system_prompt
+    assert "creatively and critically improve" not in system_prompt
+    assert "Glossary of tags" not in system_prompt
+    assert "<IMPROVED_VARIABLE>" not in system_prompt
+    assert "</IMPROVED_VARIABLE>" not in system_prompt
+    assert constraints == []
+
+    contract = AUTOMATIONBENCH_UNIFIED_EVIDENCE_CONTRACT
+    assert "character-for-character" in contract
+    assert "current criterion unchanged" in contract
+    assert "each heading exactly once" in contract
 
 
 def test_public_diagnostics_ignore_hidden_verifier_payload():
@@ -347,8 +371,10 @@ def test_automationbench_group_exposes_partial_credit_and_assertions_to_tgd():
     first = optimizer.evidence["rollouts"][0]["outcome"]
     assert first["partial_credit"] == 0.25
     assert first["benchmark_assertions"][0]["type"] == "record_updated"
-    assert "sole TextGrad optimization variable" in optimizer.evidence["contract"]
-    assert "sole TextGrad optimization variable" in critic.criterion.role_description
+    assert "current regional trajectory-value criterion" in optimizer.evidence["contract"]
+    assert critic.criterion.role_description == (
+        "persistent shared regional trajectory-value criterion"
+    )
 
 
 def test_task_specific_optimizer_output_is_not_hard_blocked():

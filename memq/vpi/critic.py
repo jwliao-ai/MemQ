@@ -129,30 +129,36 @@ HEALTHBENCH_AXES = (
     "instruction_following",
 )
 
-AUTOMATIONBENCH_UNIFIED_EVIDENCE_CONTRACT = """
-The sole TextGrad optimization variable is the current complete regional
-trajectory-value criterion. The evidence contains the task, public execution
-trajectory, reward-blind Q_TEXT, aggregate deterministic outcome metrics,
-benchmark assertion results, and diagnostics derived from tool calls and tool
-results. Compare the rollouts directly and update that criterion so it produces
-better reward-blind judgements and guidance. Partial credit,
-assertion outcomes, and diagnostic counters are training supervision, never
-inputs available to the forward critic. Use assertion parameters to understand
-what the historical trajectory satisfied or violated.
-The criterion is shared by every task listed in regional_scope.peer_task_ids;
-the current task group is only one source of evidence for that shared object.
-A workflow-specific lesson is allowed, but it must be explicitly conditional on
-features visible in the current query or trajectory. Never turn one task's
-services, entities, identifiers, expected values, or required action sequence
-into unconditional requirements for every task in the region. Preserve generic
-rules when the current task supplies no evidence against them.
-Step efficiency is secondary supervision and is defined only for an exactly
-successful rollout; never trade task completion or partial progress for fewer
-steps.
-The retrieved memory bodies are deliberately absent. Return the complete
-criterion. Preserve an existing rule unless the evidence supports replacing or
-removing it, and abstain by returning the criterion unchanged when no edit is
-supported.
+AUTOMATIONBENCH_OPTIMIZER_SYSTEM_PROMPT = """
+You are a conservative editor of a persistent shared regional
+trajectory-value criterion. Apply the evidence contract, preserve the current
+criterion by default, and follow the requested output format exactly.
+""".strip()
+
+AUTOMATIONBENCH_UNIFIED_EVIDENCE_CONTRACT = f"""
+The optimization variable is the current regional trajectory-value criterion.
+The evidence contains the task and, for each rollout, its public execution
+trajectory, reward-blind Q_TEXT, deterministic outcome metrics, benchmark
+assertion results, and diagnostics derived from public tool calls and results.
+Partial credit, assertions, and diagnostics are training supervision; they are
+not inputs available to the forward critic and must not be copied into the
+criterion as metadata.
+
+The criterion is shared by every task in regional_scope.peer_task_ids. Treat
+the current task group as local evidence for that shared object. Preserve
+unaffected content exactly. A workflow-specific lesson may be added only with
+an applicability condition visible in a future query or trajectory; do not
+turn one workflow's entities, expected values, or action sequence into an
+unconditional regional requirement.
+
+Compare the rollouts directly. Step efficiency is secondary and is defined
+only for exact success; never trade completion or partial progress for fewer
+steps. Retrieved memory bodies are deliberately absent.
+
+Return the complete criterion with each heading exactly once:
+{", ".join(_TRAJECTORY_CRITERION_HEADINGS)}. Preserve unaffected headings and
+sentences character-for-character. Return the current criterion unchanged when
+the evidence supports no edit.
 """.strip()
 
 _DEFAULT_HEALTHBENCH_AXIS_FIELDS = {
@@ -1129,8 +1135,7 @@ class RegionalTextGradCritic:
             initial_dimensions,
             requires_grad=True,
             role_description=(
-                "current complete regional trajectory-value criterion; this "
-                "criterion is the sole TextGrad optimization variable"
+                "persistent shared regional trajectory-value criterion"
                 if self.automationbench_unified_textgrad_update
                 else "value function evaluation criterion"
             ),
@@ -1244,24 +1249,25 @@ class RegionalTextGradCritic:
             "as an input or decision rule, because the criterion must operate only "
             "on query and trajectory evidence available during forward evaluation."
         )
-        trajectory_constraints = [
-            "The only optimization variable is the current complete regional trajectory-value criterion.",
-            (
-                "The criterion is shared across multiple tasks. A task-specific rule "
-                "must state when it applies, and requirements from one workflow must "
-                "not become unconditional requirements for other workflows."
-            ),
-            "The criterion evaluates one complete trajectory from query and trajectory evidence only.",
-            "The critic must not depend on terminal reward, ground truth, evaluator labels, or retrieved-memory provenance.",
-            reward_input_constraint,
-            "Keep Q textual; do not add numeric probabilities, Q values, feature weights, bonuses, or penalties.",
-            (
-                "Return the complete criterion and preserve every required heading: "
-                + ", ".join(_TRAJECTORY_CRITERION_HEADINGS)
-                + ". Content under each heading may be freely rewritten."
-            ),
-            "Preserve rules not explicitly criticized and prefer replacement or deletion over appending sections.",
-        ]
+        if self.automationbench_unified_textgrad_update:
+            # AutomationBench keeps its full algorithm and output contract in
+            # AUTOMATIONBENCH_UNIFIED_EVIDENCE_CONTRACT. An empty constraint list
+            # avoids restating those instructions in a second prompt block.
+            trajectory_constraints = []
+        else:
+            trajectory_constraints = [
+                "The only optimization variable is the current complete regional trajectory-value criterion.",
+                "The criterion evaluates one complete trajectory from query and trajectory evidence only.",
+                "The critic must not depend on terminal reward, ground truth, evaluator labels, or retrieved-memory provenance.",
+                reward_input_constraint,
+                "Keep Q textual; do not add numeric probabilities, Q values, feature weights, bonuses, or penalties.",
+                (
+                    "Return the complete criterion and preserve every required heading: "
+                    + ", ".join(_TRAJECTORY_CRITERION_HEADINGS)
+                    + ". Content under each heading may be freely rewritten."
+                ),
+                "Preserve rules not explicitly criticized and prefer replacement or deletion over appending sections.",
+            ]
         self.textual_optimizer = TGD(
             parameters=[self.criterion],
             engine=engine,
@@ -1274,6 +1280,15 @@ class RegionalTextGradCritic:
                 0
                 if self.automationbench_unified_textgrad_update
                 else (gradient_memory if self.trajectory_q_mode else 0)
+            ),
+            **(
+                {
+                    "optimizer_system_prompt": (
+                        AUTOMATIONBENCH_OPTIMIZER_SYSTEM_PROMPT
+                    )
+                }
+                if self.automationbench_unified_textgrad_update
+                else {}
             ),
         )
         self._textual_value_system = Variable(
