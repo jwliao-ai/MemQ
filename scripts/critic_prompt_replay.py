@@ -6,9 +6,13 @@ import argparse
 import hashlib
 import json
 import re
+import sys
 from difflib import SequenceMatcher
 from pathlib import Path
 from typing import Any
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(PROJECT_ROOT))
 
 from memq.configs.config import MempConfig
 from memq.providers.llm import OpenAILLM
