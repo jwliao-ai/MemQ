@@ -1,0 +1,111 @@
+llm:
+  provider: openai
+  api_key: muxi-local
+  base_url: http://127.0.0.1:8000/v1
+  model: qwen3.5-27b
+  temperature: 0.0
+  max_tokens: 8192
+
+embedding:
+  provider: openai
+  api_key: muxi-local
+  base_url: http://127.0.0.1:8001/v1
+  model: qwen3-embedding-8b
+  max_text_len: 0
+  max_token_len: 0
+
+memory:
+  build_strategy: trajectory
+  retrieve_strategy: query
+  update_strategy: adjustment
+  k_retrieve: 3
+  max_keywords: 8
+  confidence_threshold: 0.0
+  memory_confidence: 100.0
+  add_similarity_threshold: 1.01
+  user_id: llb_os_vpi_10epoch_shared_adjustment_clean
+  sim_norm_mean: 0.0
+  sim_norm_std: 0.0
+
+environment: {}
+
+experiment:
+  experiment_name: llb_os_vpi_full_10epoch_shared_adjustment_20260711
+  algorithm: vpi
+  memrl_update_mode: batch
+  memq_update_mode: epoch
+  val_before_train: false
+  enable_value_driven: true
+  random_seed: 42
+  mode: train
+  task: os
+  split_file: data/llb/os_interaction_train.json
+  valid_file: null
+  num_epochs: 10
+  batch_size: 8
+  max_steps: 15
+  os_timeout: 30
+  limit: null
+  valid_interval: 0
+  dataset_ratio: 1.0
+  bon: 0
+  train_valid_split: 0.8
+  baseline_mode: null
+  baseline_k: 10
+  output_dir: ./results/llb
+  save_trajectories: true
+  save_memories: true
+  enable_logging: true
+  log_level: INFO
+  normalize_sim: false
+  normalize_q: false
+
+rl_config:
+  epsilon: 0.0
+  tau: 0.0
+  alpha: 0.3
+  gamma: 0.5
+  trace_lambda: 0.8
+  trace_mode: structural
+  structural_max_depth: 4
+  q_init_pos: 0.5
+  q_init_neg: 0.5
+  success_reward: 1.0
+  failure_reward: 0.0
+  sim_threshold: 0.0
+  topk: 3
+  novelty_threshold: 0.85
+  recency_boost: 0.0
+  reward_merge_gain: 0.0
+  q_min_threshold: 0.0
+  weight_sim: 0.5
+  weight_q: 0.5
+  normalize_dq: false
+  q_init_adaptive: false
+
+mem2skill:
+  enabled: false
+
+vpi:
+  enabled: true
+  n_regions: 10
+  kmeans_iterations: 300
+  write_threshold: 0.3
+  memory_candidate_mode: adjustment
+  memory_value_threshold: 0.5
+  td_threshold: 0.2
+  critic_update_every_batches: 5
+  reeval_every_updates: 3
+  reeval_recent_limit: 64
+  credit_gamma: 0.95
+  max_signals_per_update: 32
+  max_workers: 8
+  gradient_memory: 2
+  textgrad_max_tokens: 4096
+  disable_thinking: true
+  disable_actor_thinking: false
+  initial_dimensions: >-
+    Estimate OS task success using command correctness, awareness of current
+    filesystem and process state, reversibility, verification quality, and
+    progress toward the requested end state. Penalize destructive guesses,
+    unverified assumptions, and actions that solve only a surface symptom.

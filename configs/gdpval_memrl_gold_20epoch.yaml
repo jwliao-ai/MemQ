@@ -1,0 +1,23 @@
+algorithm: memrl
+dataset:
+  root: /inspire/hdd/project/multi-agent/liaojunwei-p-liaojunwei/haotin/benchmarks/gdpval/openai-gdpval
+runtime:
+  experiment_name: gdpval_gold_memrl_seed42
+  output_root: /inspire/hdd/project/multi-agent/liaojunwei-p-liaojunwei/haotin/memrl2/results/gdpval
+  num_epochs: 20
+  task_batch_size: 40
+  artifact_workers: 40
+  actor_max_turns: 40
+  actor_api_timeout: 600
+  max_workers: 40
+  grader_workers: 4
+  max_rubrics_per_call: 12
+  seed: 42
+  toolbox_image: local-gdpval/toolbox:v1
+apis:
+  actor: http://127.0.0.1:8003/v1
+  actor_pool:
+    - http://127.0.0.1:8003/v1
+  grader: http://127.0.0.1:8005/v1
+  critic: http://127.0.0.1:8003/v1
+  embedding: http://127.0.0.1:8001/v1

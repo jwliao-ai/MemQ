@@ -1,0 +1,81 @@
+algorithm: vpi
+dataset:
+  root: /inspire/hdd/project/multi-agent/liaojunwei-p-liaojunwei/haotin/benchmarks/gdpval/openai-gdpval
+runtime:
+  experiment_name: gdpval_gold_vpi_occupation44_clean_v2_seed42
+  output_root: /inspire/hdd/project/multi-agent/liaojunwei-p-liaojunwei/haotin/memrl2/results/gdpval
+  num_epochs: 20
+  task_batch_size: 40
+  artifact_workers: 40
+  actor_max_turns: 40
+  actor_api_timeout: 600
+  max_workers: 40
+  grader_workers: 2
+  max_visuals_per_call: 4
+  max_rubrics_per_call: 12
+  seed: 42
+  toolbox_image: local-gdpval/toolbox:v1
+apis:
+  actor: http://127.0.0.1:8004/v1
+  actor_pool:
+    - http://127.0.0.1:8004/v1
+  grader: http://127.0.0.1:8005/v1
+  critic: http://127.0.0.1:8004/v1
+  embedding: http://127.0.0.1:8001/v1
+vpi:
+  enabled: true
+  n_regions: 44
+  routing_manifest_path: /inspire/hdd/project/multi-agent/liaojunwei-p-liaojunwei/haotin/memrl2/configs/routing/gdpval_gold_occupation44.jsonl
+  value_mode: textual_dynamic
+  textual_value_granularity: trajectory
+  textual_feedback_mode: gdpval_rubric
+  textual_actor_memory_view: trajectory_plus_q_text_all
+  textual_region_constrained_retrieval: true
+  textual_region_history_backfill: true
+  textual_rerank_candidate_k: 8
+  textual_rerank_k: 3
+  textual_rerank_temperature: 0.0
+  textual_rerank_mode: llm_topk
+  textual_update_trigger: region_memory_count
+  textual_memories_per_update: 4
+  textual_flush_partial_at_epoch_end: true
+  textual_force_region_update_at_epoch_end: false
+  textual_reeval_at_epoch_end: true
+  textual_critic_update_mode: direct_td_batch
+  write_threshold: 0.0
+  memory_value_threshold: 0.0
+  td_threshold: 0.0
+  reeval_enabled: false
+  reeval_recent_limit: 0
+  max_signals_per_update: 4
+  max_workers: 20
+  gradient_memory: 2
+  textgrad_max_tokens: 4096
+  disable_thinking: true
+  disable_actor_thinking: true
+  initial_dimensions: |-
+    TRAJECTORY_VALUE_CRITERION:
+
+    GOAL_COMPLETION:
+    Judge whether the produced work artifact fulfills the user's professional objective and explicit deliverable request.
+
+    EVIDENCE_SUFFICIENCY:
+    Require concrete task-visible evidence that content, calculations, structure, and files are complete and usable.
+
+    SUCCESS_CAUSES:
+    Identify transferable planning, verification, and artifact-production choices that support professional success.
+
+    FAILURE_CAUSES:
+    Identify omissions, unsupported assumptions, invalid files, poor usability, and instruction violations visible in the trajectory.
+
+    CRITICAL_ASSUMPTIONS:
+    Expose assumptions about source data, intended audience, required format, and downstream use.
+
+    VERIFICATION_REQUIREMENTS:
+    Require task-appropriate checks of calculations, content, file validity, and presentation without relying on evaluator feedback.
+
+    EFFICIENCY_AND_RISK:
+    Balance completeness and professional quality against wasted work, irreversible edits, and misleading output.
+
+    CREDIT_ASSIGNMENT:
+    Explain which observable trajectory choices determine likely artifact value without using hidden rubrics or scores.

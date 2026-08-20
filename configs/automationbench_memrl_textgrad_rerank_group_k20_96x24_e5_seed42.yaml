@@ -1,0 +1,148 @@
+llm:
+  provider: openai
+  api_key: YOUR_API_KEY_HERE
+  base_url: https://api.openai.com/v1
+  model: YOUR_MODEL_HERE
+  temperature: 0.3
+  max_tokens: 16384
+  memory_max_tokens: 8192
+
+embedding:
+  provider: openai
+  api_key: YOUR_EMBEDDING_API_KEY_HERE
+  base_url: https://api.openai.com/v1
+  model: text-embedding-3-large
+  max_text_len: 0
+  max_token_len: 0
+
+memory:
+  build_strategy: trajectory
+  retrieve_strategy: query
+  update_strategy: vanilla
+  k_retrieve: 8
+  add_similarity_threshold: 0.9
+  user_id: automationbench_memrl_textgrad_rerank_group_k20_96x24_e5_seed42
+
+automationbench:
+  domains: [sales, marketing, operations, support, finance, hr]
+  toolset: api
+  train_ratio: 0.8
+  split_manifest_path: null
+  max_concurrent: 16
+  actor_requests_per_minute: 300
+  call_max_attempts: 8
+  call_timeout: 180.0
+  call_retry_max_delay: 30.0
+  max_task_retries: 3
+  task_retry_backoff: 5.0
+  strict_assertions: true
+  actor_api_key_env: MEMQ_AUTOMATIONBENCH_API_KEY
+  reflection_diagnostics_mode: verifier
+  max_train_tasks: 96
+  max_eval_tasks: 24
+
+experiment:
+  experiment_name: automationbench_memrl_textgrad_rerank_group_k20_96x24_e5_seed42
+  algorithm: memrl_textgrad_rerank
+  task: automationbench
+  val_before_train: true
+  enable_value_driven: false
+  random_seed: 42
+  mode: train
+  num_epochs: 5
+  start_epoch: 0
+  batch_size: 32
+  max_steps: 50
+  valid_interval: 1
+  normalize_sim: false
+  normalize_q: false
+  strip_success_trajectory: false
+  output_dir: results/automationbench/memrl_textgrad_rerank_group_k20_96x24_e5_seed42
+
+rl_config:
+  epsilon: 0.0
+  tau: 0.0
+  alpha: 0.0
+  gamma: 0.0
+  q_init_pos: 0.0
+  q_init_neg: 0.0
+  success_reward: 1.0
+  failure_reward: 0.0
+  sim_threshold: 0.0
+  topk: 3
+  novelty_threshold: 0.85
+  q_min_threshold: 0.0
+  weight_sim: 1.0
+  weight_q: 0.0
+  normalize_dq: false
+  q_init_adaptive: false
+
+mem2skill:
+  enabled: false
+
+vpi:
+  enabled: true
+  value_mode: textual_dynamic
+  textual_value_granularity: trajectory
+  textual_feedback_mode: automationbench_public
+  textual_critic_update_mode: direct_td_batch
+  textual_update_trigger: epoch_end
+  textual_rerank_candidate_k: 8
+  textual_rerank_k: 3
+  textual_rerank_mode: llm_topk
+  textual_region_constrained_retrieval: false
+  textual_region_history_backfill: false
+  automationbench_unified_textgrad_update: true
+  automationbench_task_group_textgrad: true
+  automationbench_group_size: 4
+  automationbench_group_sampling: current_plus_uniform_history
+  automationbench_group_history_size: 0
+  automationbench_write_qtext_memory: false
+  automationbench_actor_positive_memory_only: true
+  automationbench_actor_memory_score_threshold: 0.5
+  automationbench_textual_live_retrieval: true
+  automationbench_textual_task_dedup: true
+  n_regions: 20
+  kmeans_iterations: 50
+  write_threshold: 0.0
+  td_threshold: 0.0
+  critic_update_every_batches: 1
+  textual_flush_partial_at_epoch_end: false
+  textual_force_region_update_at_epoch_end: false
+  textual_reeval_at_epoch_end: true
+  reeval_enabled: true
+  reeval_every_updates: 1
+  reeval_recent_limit: 0
+  max_signals_per_update: 32
+  max_workers: 20
+  gradient_memory: 0
+  textgrad_max_tokens: 8192
+  disable_thinking: false
+  disable_actor_thinking: false
+  initial_dimensions: |
+    TRAJECTORY_VALUE_CRITERION:
+    Judge whether the public execution trace satisfies the user's requested end state safely and efficiently.
+
+    GOAL_COMPLETION:
+    Verify that every requested state change and deliverable is actually present in observable tool results.
+
+    EVIDENCE_SUFFICIENCY:
+    Prefer verified live state and successful tool results over plans, intent, or unsupported claims.
+
+    SUCCESS_CAUSES:
+    Credit actions that directly establish required state while preserving already-correct state.
+
+    FAILURE_CAUSES:
+    Detect omitted requirements, failed calls, invalid arguments, wrong resources, and contradictory mutations.
+
+    CRITICAL_ASSUMPTIONS:
+    Treat guessed identifiers, unavailable services, and unverified intermediate state as unresolved risks.
+
+    VERIFICATION_REQUIREMENTS:
+    Require observable confirmation for consequential mutations and final deliverables.
+
+    EFFICIENCY_AND_RISK:
+    Prefer the shortest verified sequence that avoids destructive, irrelevant, or irreversible changes.
+
+    CREDIT_ASSIGNMENT:
+    Attribute outcomes to concrete trajectory decisions and their observed consequences.

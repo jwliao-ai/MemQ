@@ -1,0 +1,107 @@
+llm:
+  provider: openai
+  api_key: muxi-local
+  base_url: http://127.0.0.1:8000/v1
+  model: qwen3.5-27b
+  temperature: 0.0
+  max_tokens: 8192
+
+embedding:
+  provider: openai
+  api_key: muxi-local
+  base_url: http://127.0.0.1:8001/v1
+  model: qwen3-embedding-8b
+  max_text_len: 0
+  max_token_len: 0
+
+memory:
+  build_strategy: trajectory
+  retrieve_strategy: query
+  update_strategy: adjustment
+  k_retrieve: 3
+  max_keywords: 8
+  confidence_threshold: 0.0
+  memory_confidence: 100.0
+  add_similarity_threshold: 1.01
+  user_id: gpqa_vpi_smoke_clean
+  sim_norm_mean: 0.0
+  sim_norm_std: 0.0
+
+environment: {}
+
+experiment:
+  experiment_name: gpqa_vpi_textgrad_smoke
+  algorithm: vpi
+  memrl_update_mode: batch
+  memq_update_mode: epoch
+  val_before_train: false
+  enable_value_driven: true
+  random_seed: 42
+  mode: train
+  task: gpqa
+  gpqa_dataset: diamond
+  gpqa_prompt_type: chain_of_thought
+  gpqa_data_path: 3rdparty/gpqa/dataset/dataset
+  gpqa_use_few_shot: false
+  split_file: ""
+  num_epochs: 1
+  batch_size: 2
+  max_steps: 1
+  valid_interval: 0
+  dataset_ratio: 0.02
+  train_valid_split: 0.8
+  baseline_mode: null
+  baseline_k: 10
+  output_dir: ./results/gpqa
+  save_trajectories: true
+  save_memories: true
+  enable_logging: true
+  log_level: INFO
+  normalize_sim: false
+  normalize_q: false
+
+rl_config:
+  epsilon: 0.0
+  tau: 0.0
+  alpha: 0.3
+  gamma: 0.0
+  trace_lambda: 0.8
+  q_init_pos: 0.5
+  q_init_neg: 0.5
+  success_reward: 1.0
+  failure_reward: 0.0
+  sim_threshold: 0.0
+  topk: 3
+  novelty_threshold: 0.85
+  recency_boost: 0.0
+  reward_merge_gain: 0.0
+  q_min_threshold: 0.0
+  weight_sim: 0.5
+  weight_q: 0.5
+  trace_mode: structural
+  structural_max_depth: 4
+  normalize_dq: false
+  q_init_adaptive: false
+
+mem2skill:
+  enabled: false
+
+vpi:
+  enabled: true
+  n_regions: 2
+  kmeans_iterations: 20
+  write_threshold: 0.0
+  td_threshold: 0.0
+  critic_update_every_batches: 1
+  reeval_every_updates: 1
+  max_signals_per_update: 8
+  max_workers: 2
+  gradient_memory: 1
+  textgrad_max_tokens: 4096
+  disable_thinking: true
+  disable_actor_thinking: true
+  initial_dimensions: >-
+    Estimate GPQA success using scientific prerequisite correctness, evidence
+    quality, elimination validity, uncertainty calibration, and whether the
+    reasoning supports the selected option. Do not reward verbosity or memorize
+    particular questions and option letters.

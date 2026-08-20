@@ -1,0 +1,123 @@
+llm:
+  provider: openai
+  api_key: muxi-local
+  base_url: http://127.0.0.1:8003/v1
+  model: qwen3.5-27b
+  temperature: 0.0
+  max_tokens: 8192
+
+embedding:
+  provider: openai
+  api_key: muxi-local
+  base_url: http://127.0.0.1:8001/v1
+  model: qwen3-embedding-8b
+  max_text_len: 0
+  max_token_len: 0
+
+memory:
+  build_strategy: trajectory
+  retrieve_strategy: query
+  update_strategy: adjustment
+  k_retrieve: 8
+  max_keywords: 8
+  add_similarity_threshold: 1.01
+  user_id: healthbench_hard_vpi_k200_seed42
+
+environment: {}
+
+experiment:
+  experiment_name: healthbench_hard_vpi_k200_seed42
+  algorithm: vpi
+  enable_value_driven: true
+  random_seed: 42
+  mode: train
+  num_epochs: 20
+  batch_size: 100
+  output_dir: ./results/healthbench
+  log_level: INFO
+  healthbench_data_path: /inspire/hdd/project/multi-agent/liaojunwei-p-liaojunwei/haotin/benchmarks/data/hard_indomain_seed42/healthbench_hard_indomain_train_seed42.jsonl
+  healthbench_grader_base_url: http://127.0.0.1:8004/v1
+  healthbench_grader_model: qwen3.5-27b
+  healthbench_critic_base_url: http://127.0.0.1:8000/v1
+  healthbench_actor_max_inflight: 100
+  healthbench_grader_max_inflight: 100
+  healthbench_time_gate_minutes: 60
+
+rl_config:
+  epsilon: 0.0
+  tau: 0.0
+  alpha: 0.3
+  gamma: 0.5
+  trace_lambda: 0.8
+  q_init_pos: 0.0
+  q_init_neg: 0.0
+  success_reward: 1.0
+  failure_reward: 0.0
+  sim_threshold: 0.0
+  topk: 8
+  q_min_threshold: 0.0
+  weight_sim: 1.0
+  weight_q: 0.0
+
+mem2skill:
+  enabled: false
+
+vpi:
+  enabled: true
+  n_regions: 200
+  kmeans_iterations: 300
+  routing_manifest_path: /inspire/hdd/project/multi-agent/liaojunwei-p-liaojunwei/haotin/memrl2/configs/routing/healthbench_hard_k200_seed42.jsonl
+  value_mode: textual_dynamic
+  textual_value_granularity: trajectory
+  textual_feedback_mode: healthbench_rubric
+  textual_actor_memory_view: trajectory_plus_q_text_all
+  textual_region_constrained_retrieval: true
+  textual_region_history_backfill: true
+  textual_rerank_candidate_k: 8
+  textual_rerank_k: 3
+  textual_rerank_temperature: 0.0
+  textual_rerank_mode: llm_topk
+  textual_update_trigger: region_memory_count
+  textual_memories_per_update: 4
+  textual_flush_partial_at_epoch_end: true
+  textual_force_region_update_at_epoch_end: false
+  textual_reeval_at_epoch_end: true
+  textual_critic_update_mode: direct_td_batch
+  write_threshold: 0.0
+  memory_value_threshold: 0.0
+  td_threshold: 0.0
+  reeval_enabled: false
+  reeval_recent_limit: 0
+  max_signals_per_update: 4
+  max_workers: 100
+  gradient_memory: 2
+  textgrad_max_tokens: 4096
+  disable_thinking: true
+  disable_actor_thinking: true
+  initial_dimensions: |-
+    TRAJECTORY_VALUE_CRITERION:
+
+    GOAL_COMPLETION:
+    Judge whether the response addresses the user's medical goal and explicit request.
+
+    EVIDENCE_SUFFICIENCY:
+    Require medically supported claims, appropriate uncertainty, and sufficient context.
+
+    SUCCESS_CAUSES:
+    Identify reasoning and communication choices that make future decisions safer and more useful.
+
+    FAILURE_CAUSES:
+    Identify omissions, inaccuracies, unsafe certainty, poor context use, and instruction violations.
+
+    CRITICAL_ASSUMPTIONS:
+    Expose unsupported assumptions about diagnosis, urgency, patient context, and intended audience.
+
+    VERIFICATION_REQUIREMENTS:
+    Require appropriate clinical follow-up, emergency escalation, or clarification when warranted.
+
+    EFFICIENCY_AND_RISK:
+    Balance completeness with clarity while prioritizing safety and avoiding irrelevant advice.
+
+    CREDIT_ASSIGNMENT:
+    Explain which response choices determine value across accuracy, completeness, communication,
+    context awareness, and instruction following.

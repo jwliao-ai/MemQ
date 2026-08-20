@@ -1,0 +1,93 @@
+llm:
+  provider: openai
+  api_key: SET_IN_LOCAL_CONFIG
+  base_url: https://api-int.memtensor.cn/v1
+  model: deepseek-v4-flash
+  temperature: 0.3
+  max_tokens: 16384
+  memory_max_tokens: 8192
+
+embedding:
+  provider: openai
+  api_key: SET_IN_LOCAL_CONFIG
+  base_url: SET_IN_LOCAL_CONFIG
+  model: qwen3-embedding-8b
+  max_text_len: 0
+  max_token_len: 0
+
+memory:
+  build_strategy: proceduralization
+  retrieve_strategy: query
+  update_strategy: adjustment
+  k_retrieve: 3
+  add_similarity_threshold: 0.9
+  user_id: automationbench_memrl_q_guide_k20_96x24_e5_seed42
+
+automationbench:
+  domains: [sales, marketing, operations, support, finance, hr]
+  toolset: api
+  train_ratio: 0.8
+  split_manifest_path: results/automationbench/memrl_textgrad_group_k20_96x24_e5_seed42_20260818/split_manifest.json
+  max_concurrent: 8
+  actor_requests_per_minute: 60
+  call_max_attempts: 8
+  call_timeout: 180.0
+  call_retry_max_delay: 30.0
+  max_task_retries: 3
+  task_retry_backoff: 5.0
+  strict_assertions: true
+  reflection_diagnostics_mode: verifier
+  max_train_tasks: 96
+  max_eval_tasks: 24
+  memrl_q_guide_enabled: true
+  memrl_q_guide_candidate_k: 8
+  memrl_q_guide_topk: 3
+  memrl_q_guide_task_dedup: true
+  memrl_actor_positive_memory_only: true
+  memrl_actor_memory_score_threshold: 0.5
+
+experiment:
+  experiment_name: automationbench_memrl_q_guide_k20_96x24_e5_seed42
+  algorithm: memrl
+  task: automationbench
+  val_before_train: false
+  enable_value_driven: true
+  random_seed: 42
+  mode: train
+  num_epochs: 5
+  start_epoch: 0
+  batch_size: 12
+  max_steps: 50
+  valid_interval: 1
+  normalize_sim: false
+  normalize_q: true
+  strip_success_trajectory: false
+  output_dir: results/automationbench/automationbench_memrl_q_guide_k20_96x24_e5_seed42
+  logger: swanlab
+  swanlab_project: AutomationBench-Memory
+  swanlab_workspace: null
+  # The cluster is not logged in to SwanLab. Offline runs can be synced later.
+  swanlab_mode: offline
+  swanlab_run_id: null
+  swanlab_resume: never
+
+rl_config:
+  epsilon: 0.0
+  tau: 0.0
+  alpha: 0.3
+  gamma: 0.0
+  q_init_pos: 0.5
+  q_init_neg: 0.5
+  success_reward: 1.0
+  failure_reward: 0.0
+  sim_threshold: 0.0
+  topk: 3
+  novelty_threshold: 0.85
+  q_min_threshold: 0.0
+  weight_sim: 0.5
+  weight_q: 0.5
+  normalize_dq: false
+  q_init_adaptive: false
+
+mem2skill:
+  enabled: false

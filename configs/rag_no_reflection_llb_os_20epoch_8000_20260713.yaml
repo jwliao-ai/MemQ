@@ -1,0 +1,83 @@
+llm:
+  provider: openai
+  api_key: muxi-local
+  base_url: http://127.0.0.1:8000/v1
+  model: qwen3.5-27b
+  temperature: 0.0
+  max_tokens: 8192
+embedding:
+  provider: openai
+  api_key: muxi-local
+  base_url: http://127.0.0.1:8001/v1
+  model: qwen3-embedding-8b
+  max_text_len: 0
+  max_token_len: 0
+memory:
+  build_strategy: trajectory
+  retrieve_strategy: query
+  update_strategy: validation
+  k_retrieve: 3
+  max_keywords: 8
+  confidence_threshold: 0.0
+  memory_confidence: 100.0
+  add_similarity_threshold: 1.01
+  user_id: llb_os_rag_no_reflection_20epoch_8000_20260713_clean
+  sim_norm_mean: 0.0
+  sim_norm_std: 0.0
+environment: {}
+experiment:
+  experiment_name: llb_os_rag_no_reflection_20epoch_8000_20260713
+  algorithm: rag
+  memrl_update_mode: batch
+  memq_update_mode: epoch
+  val_before_train: false
+  enable_value_driven: true
+  random_seed: 42
+  mode: train
+  task: os
+  split_file: data/llb/os_interaction_train.json
+  valid_file: null
+  num_epochs: 20
+  batch_size: 64
+  max_steps: 15
+  os_timeout: 30
+  limit: null
+  valid_interval: 0
+  dataset_ratio: 1.0
+  bon: 0
+  train_valid_split: 0.8
+  baseline_mode: null
+  baseline_k: 10
+  output_dir: ./results/llb
+  save_trajectories: true
+  save_memories: true
+  enable_logging: true
+  log_level: INFO
+  normalize_sim: false
+  normalize_q: false
+rl_config:
+  epsilon: 0.0
+  tau: 0.0
+  alpha: 0.3
+  gamma: 0.5
+  trace_lambda: 0.8
+  trace_mode: structural
+  structural_max_depth: 4
+  q_init_pos: 0.5
+  q_init_neg: 0.5
+  success_reward: 1.0
+  failure_reward: 0.0
+  sim_threshold: 0.0
+  topk: 3
+  novelty_threshold: 0.85
+  recency_boost: 0.0
+  reward_merge_gain: 0.0
+  q_min_threshold: 0.0
+  weight_sim: 1.0
+  weight_q: 0.0
+  normalize_dq: false
+  q_init_adaptive: false
+mem2skill:
+  enabled: false
+vpi:
+  enabled: false

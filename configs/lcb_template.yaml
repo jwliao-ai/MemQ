@@ -1,0 +1,87 @@
+# MemQ Template Config — LiveCodeBench (LCB)
+# Copy this file and fill in your API credentials to run experiments.
+
+llm:
+  provider: openai
+  api_key: YOUR_API_KEY_HERE
+  base_url: https://api.openai.com/v1
+  model: gpt-4o-mini
+  temperature: 0.0
+  max_tokens: 4096
+
+embedding:
+  provider: openai
+  api_key: YOUR_API_KEY_HERE
+  base_url: https://api.openai.com/v1
+  model: text-embedding-3-large
+  max_text_len: 8196
+
+memory:
+  build_strategy: proceduralization
+  retrieve_strategy: query
+  update_strategy: adjustment
+  k_retrieve: 10
+  max_keywords: 8
+  confidence_threshold: 0.0
+  memory_confidence: 100.0
+  add_similarity_threshold: 0.9
+  user_id: lcb_memq_user
+  sim_norm_mean: 0.0
+  sim_norm_std: 0.0
+
+environment:
+  {}
+
+experiment:
+  experiment_name: lcb_memq_example
+  algorithm: memq            # Options: memq, memrl, self_rag, rag, memp
+  memrl_update_mode: batch
+  memq_update_mode: epoch
+  val_before_train: true
+  enable_value_driven: true
+  random_seed: 42
+  mode: train
+  task: lcb
+  split_file: ""
+  num_epochs: 5
+  batch_size: 50
+  max_steps: 1
+  valid_interval: 1
+  dataset_ratio: 1.0
+  bon: 0
+  train_valid_split: 0.8
+  baseline_mode: null
+  baseline_k: 10
+  output_dir: ./results/lcb
+  save_trajectories: true
+  save_memories: true
+  enable_logging: true
+  log_level: INFO
+
+rl_config:
+  epsilon: 0.1
+  tau: 0.0
+  alpha: 0.3
+  gamma: 0.5
+  trace_lambda: 0.8
+  trace_mode: structural
+  structural_max_depth: 4
+  q_init_pos: 0.66
+  q_init_neg: 0.66
+  q_floor: null
+  q_ceiling: null
+  success_reward: 1.0
+  failure_reward: 0.0
+  sim_threshold: 0.0
+  topk: 5
+  novelty_threshold: 0.85
+  recency_boost: 0.0
+  reward_merge_gain: 0.0
+  q_min_threshold: -0.8
+  weight_sim: 0.7
+  weight_q: 0.3
+  normalize_dq: false
+  q_init_adaptive: false
+
+mem2skill:
+  enabled: false

@@ -1,0 +1,80 @@
+llm:
+  provider: openai
+  api_key: YOUR_API_KEY_HERE
+  base_url: https://api-int.memtensor.cn/v1
+  model: deepseek-v4-flash
+  temperature: 0.0
+  max_tokens: 16384
+  memory_max_tokens: 4096
+
+embedding:
+  provider: openai
+  api_key: YOUR_EMBEDDING_API_KEY_HERE
+  base_url: https://cloud.infini-ai.com/AIStudio/v1/inference/api/te-c7vnqlzlmvzffc2v/memq-qwen-embedding/v1
+  model: qwen3-embedding-8b
+  max_text_len: 8196
+
+memory:
+  build_strategy: proceduralization
+  retrieve_strategy: query
+  update_strategy: adjustment
+  # Match the LCB/ERQA/MMMU MemQ candidate-recall width.
+  k_retrieve: 10
+  add_similarity_threshold: 0.9
+  user_id: automationbench_memq
+
+automationbench:
+  domains: [sales, marketing, operations, support, finance, hr]
+  toolset: api
+  train_ratio: 0.7
+  split_manifest_path: null
+  max_concurrent: 50
+  call_max_attempts: 8
+  call_timeout: 120.0
+  call_retry_max_delay: 30.0
+  max_task_retries: 3
+  task_retry_backoff: 5.0
+  strict_assertions: true
+  actor_api_key_env: MEMQ_AUTOMATIONBENCH_API_KEY
+  max_train_tasks: 0
+  max_eval_tasks: 0
+
+experiment:
+  experiment_name: automationbench_memq_seed42
+  algorithm: memq
+  memq_update_mode: epoch
+  enable_value_driven: true
+  random_seed: 42
+  mode: train
+  task: automationbench
+  num_epochs: 5
+  batch_size: 50
+  max_steps: 50
+  val_before_train: true
+  normalize_q: true
+  strip_success_trajectory: true
+  output_dir: results/automationbench/memq_seed42
+  logger: swanlab
+  swanlab_project: AutomationBench-Memory
+  swanlab_workspace: null
+  swanlab_mode: online
+
+rl_config:
+  epsilon: 0.1
+  tau: 0.0
+  alpha: 0.3
+  gamma: 0.5
+  lambd: 0.8
+  structural_max_depth: 4
+  q_init_pos: 0.66
+  q_init_neg: 0.66
+  success_reward: 1.0
+  failure_reward: 0.0
+  sim_threshold: 0.0
+  topk: 5
+  novelty_threshold: 0.85
+  q_min_threshold: -0.8
+  weight_sim: 0.7
+  weight_q: 0.3
+  normalize_dq: false
+  q_init_adaptive: false

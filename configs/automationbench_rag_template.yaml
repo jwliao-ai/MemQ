@@ -1,0 +1,67 @@
+llm:
+  provider: openai
+  api_key: YOUR_API_KEY_HERE
+  base_url: https://api-int.memtensor.cn/v1
+  model: deepseek-v4-flash
+  temperature: 0.0
+  max_tokens: 16384
+  memory_max_tokens: 4096
+
+embedding:
+  provider: openai
+  api_key: YOUR_EMBEDDING_API_KEY_HERE
+  base_url: https://cloud.infini-ai.com/AIStudio/v1/inference/api/te-c7vnqlzlmvzffc2v/memq-qwen-embedding/v1
+  model: qwen3-embedding-8b
+  max_text_len: 8196
+
+memory:
+  build_strategy: trajectory
+  retrieve_strategy: query
+  update_strategy: vanilla
+  k_retrieve: 3
+  add_similarity_threshold: 0.9
+  user_id: automationbench_rag
+
+automationbench:
+  domains: [sales, marketing, operations, support, finance, hr]
+  toolset: api
+  train_ratio: 0.7
+  max_concurrent: 50
+  call_max_attempts: 8
+  call_timeout: 120.0
+  call_retry_max_delay: 30.0
+  max_task_retries: 3
+  task_retry_backoff: 5.0
+  strict_assertions: true
+  actor_api_key_env: MEMQ_AUTOMATIONBENCH_API_KEY
+  max_train_tasks: 0
+  max_eval_tasks: 0
+
+experiment:
+  experiment_name: automationbench_rag_seed42
+  algorithm: rag
+  enable_value_driven: false
+  random_seed: 42
+  mode: train
+  task: automationbench
+  num_epochs: 5
+  batch_size: 50
+  max_steps: 50
+  val_before_train: true
+  normalize_q: false
+  strip_success_trajectory: false
+  output_dir: results/automationbench/rag_seed42
+  logger: tensorboard
+
+rl_config:
+  epsilon: 0.0
+  tau: 0.0
+  alpha: 0.0
+  gamma: 0.0
+  lambd: 0.0
+  success_reward: 1.0
+  failure_reward: 0.0
+  sim_threshold: 0.0
+  topk: 3
+  weight_sim: 1.0
+  weight_q: 0.0

@@ -1,0 +1,88 @@
+# MemQ Template Config — Lifelong Agent Bench (LLB)
+# Copy this file and fill in your API credentials to run experiments.
+
+llm:
+  provider: openai
+  api_key: YOUR_API_KEY_HERE
+  base_url: https://api.openai.com/v1
+  model: gpt-4o-mini
+  temperature: 0.0
+  max_tokens: 10240
+
+embedding:
+  provider: openai
+  api_key: YOUR_API_KEY_HERE
+  base_url: https://api.openai.com/v1
+  model: text-embedding-3-large
+  max_text_len: 8196
+
+memory:
+  build_strategy: trajectory
+  retrieve_strategy: query
+  update_strategy: vanilla
+  k_retrieve: 10
+  max_keywords: 8
+  confidence_threshold: 0.0
+  memory_confidence: 100.0
+  add_similarity_threshold: 0.9
+  user_id: llb_memq_user
+  sim_norm_mean: 0.39
+  sim_norm_std: 0.14
+
+environment:
+  {}
+
+experiment:
+  experiment_name: llb_memq_example
+  algorithm: memq            # Options: memq, memrl, self_rag, rag, memp
+  memrl_update_mode: epoch   # When to apply per-task Q updates: batch | epoch
+  memq_update_mode: epoch    # When to flush eligibility-trace updates: batch | epoch
+  val_before_train: false
+  enable_value_driven: true
+  random_seed: 42
+  mode: train                # train | test
+  task: os                   # os | db
+  split_file: data/llb/os_interaction_data.json
+  valid_file: null
+  num_epochs: 20
+  batch_size: 64
+  max_steps: 15
+  valid_interval: 0
+  dataset_ratio: 1.0
+  bon: 0
+  train_valid_split: 0.8
+  baseline_mode: null
+  baseline_k: 10
+  output_dir: ./results/llb
+  save_trajectories: true
+  save_memories: true
+  enable_logging: true
+  log_level: INFO
+
+rl_config:
+  epsilon: 0.0
+  tau: 0.0
+  alpha: 0.3               # Learning rate for Q-value updates
+  gamma: 0.5               # Discount factor for eligibility traces
+  trace_lambda: 0.8        # Eligibility trace decay
+  trace_mode: structural   # structural | full
+  structural_max_depth: 4
+  q_init_pos: 0.66
+  q_init_neg: 0.66
+  q_floor: null
+  q_ceiling: null
+  success_reward: 1.0
+  failure_reward: 0.0
+  sim_threshold: 0.0
+  topk: 5                  # Top-k value-driven selection
+  novelty_threshold: 0.85
+  recency_boost: 0.0
+  reward_merge_gain: 0.0
+  q_min_threshold: -0.8
+  weight_sim: 1.0          # Weight for similarity in hybrid scoring
+  weight_q: 0.0            # Weight for Q-value in hybrid scoring
+  normalize_dq: false
+  q_init_adaptive: false
+
+mem2skill:
+  enabled: false

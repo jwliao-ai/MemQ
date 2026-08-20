@@ -1,0 +1,160 @@
+llm:
+  provider: openai
+  api_key: muxi-local
+  base_url: http://127.0.0.1:8003/v1
+  model: qwen3.5-27b
+  temperature: 0.0
+  max_tokens: 8192
+
+embedding:
+  provider: openai
+  api_key: muxi-local
+  base_url: http://127.0.0.1:8001/v1
+  model: qwen3-embedding-8b
+  max_text_len: 0
+  max_token_len: 0
+
+memory:
+  build_strategy: trajectory
+  retrieve_strategy: query
+  update_strategy: adjustment
+  k_retrieve: 8
+  max_keywords: 8
+  confidence_threshold: 0.0
+  memory_confidence: 100.0
+  add_similarity_threshold: 1.01
+  user_id: llb_os_structured_regionhistory_rewardconstraint_seed42_20260717
+  sim_norm_mean: 0.0
+  sim_norm_std: 0.0
+
+environment: {}
+
+experiment:
+  experiment_name: llb_os_structured_regionhistory_rewardconstraint_8003_seed42_20260717
+  algorithm: vpi
+  memrl_update_mode: batch
+  memq_update_mode: epoch
+  val_before_train: false
+  enable_value_driven: true
+  random_seed: 42
+  mode: train
+  task: os
+  split_file: data/llb/os_interaction_train.json
+  valid_file: null
+  num_epochs: 20
+  batch_size: 64
+  max_steps: 15
+  os_timeout: 30
+  strict_trajectory_count: true
+  trajectory_retry_attempts: 2
+  trajectory_retry_backoff_seconds: 5.0
+  limit: null
+  valid_interval: 0
+  dataset_ratio: 1.0
+  bon: 0
+  train_valid_split: 0.8
+  baseline_mode: null
+  baseline_k: 10
+  output_dir: ./results/llb
+  save_trajectories: true
+  save_memories: true
+  enable_logging: true
+  log_level: INFO
+  normalize_sim: false
+  normalize_q: false
+  llb_latest_memory_per_query: true
+
+rl_config:
+  epsilon: 0.0
+  tau: 0.0
+  alpha: 0.3
+  gamma: 0.5
+  trace_lambda: 0.8
+  trace_mode: structural
+  structural_max_depth: 4
+  q_init_pos: 0.0
+  q_init_neg: 0.0
+  success_reward: 1.0
+  failure_reward: 0.0
+  sim_threshold: 0.0
+  topk: 8
+  novelty_threshold: 0.85
+  recency_boost: 0.0
+  reward_merge_gain: 0.0
+  q_min_threshold: 0.0
+  weight_sim: 1.0
+  weight_q: 0.0
+  normalize_dq: false
+  q_init_adaptive: false
+
+mem2skill:
+  enabled: false
+
+vpi:
+  enabled: true
+  n_regions: 80
+  kmeans_iterations: 300
+  routing_manifest_path: configs/routing/llb_os_k80_seed42.jsonl
+  memory_candidate_mode: adjustment
+  value_mode: textual_dynamic
+  textual_value_granularity: trajectory
+  textual_actor_memory_view: successful_trajectory_plus_q_text
+  textual_region_constrained_retrieval: true
+  textual_region_history_backfill: true
+  textual_rerank_candidate_k: 8
+  textual_rerank_k: 3
+  textual_rerank_temperature: 0.3
+  textual_rerank_mode: llm_topk
+  textual_update_trigger: region_memory_count
+  textual_memories_per_update: 4
+  textual_flush_partial_at_epoch_end: true
+  textual_force_region_update_at_epoch_end: true
+  textual_reeval_at_epoch_end: true
+  textual_critic_update_mode: direct_td_batch
+  write_threshold: 0.0
+  memory_value_threshold: 0.0
+  td_threshold: 0.0
+  critic_update_every_batches: 5
+  reeval_enabled: false
+  reeval_every_updates: 1
+  reeval_recent_limit: 0
+  credit_gamma: 0.95
+  max_signals_per_update: 4
+  max_workers: 80
+  gradient_memory: 2
+  textgrad_max_tokens: 4096
+  disable_thinking: true
+  disable_actor_thinking: false
+  initial_dimensions: |-
+    TRAJECTORY_VALUE_CRITERION:
+
+    GOAL_COMPLETION:
+    Judge whether the complete requested end state is achieved, not merely
+    whether plausible commands were executed.
+
+    EVIDENCE_SUFFICIENCY:
+    Require observations that directly support the predicted terminal outcome.
+    Treat missing evidence as uncertainty rather than success.
+
+    SUCCESS_CAUSES:
+    Identify actions and resulting states that causally satisfy the task.
+
+    FAILURE_CAUSES:
+    Identify failed operations, missing requirements, unresolved state, and
+    premature termination that causally prevent completion.
+
+    CRITICAL_ASSUMPTIONS:
+    Expose assumptions about identity, permissions, paths, services, tools, and
+    environment state that the trajectory did not establish.
+
+    VERIFICATION_REQUIREMENTS:
+    Require verification appropriate to the user's requested final state and
+    operating context.
+
+    EFFICIENCY_AND_RISK:
+    Notice redundant, destructive, irreversible, or context-inappropriate
+    actions without treating stylistic complexity as value.
+
+    CREDIT_ASSIGNMENT:
+    Identify the decisive action, omission, or observation that determines the
+    predicted terminal reward for the complete trajectory.
