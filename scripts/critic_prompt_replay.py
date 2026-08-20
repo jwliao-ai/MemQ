@@ -30,12 +30,40 @@ a workflow checklist. Preserve every other character exactly.
 Return the complete criterion in the format requested by the user prompt.
 """.strip()
 
+PATCH_SYSTEM_PROMPT = """
+You propose one bounded update to a persistent trajectory-value criterion.
+
+Compare the rollout rewards. Explain only a transferable reason that a
+higher-reward rollout was better than a lower-reward rollout. Do not write a
+task workflow, and do not mention task entities, record names, field names,
+IDs, channels, tool names, or application-specific nouns.
+
+Return JSON only, with exactly this schema:
+{"action":"replace_credit_assignment","replacement":"..."}
+
+The replacement is the body of CREDIT_ASSIGNMENT, not the heading. It must be
+at most 600 characters. The caller preserves every other criterion section.
+""".strip()
+
+HEADINGS = (
+    "TRAJECTORY_VALUE_CRITERION",
+    "GOAL_COMPLETION",
+    "EVIDENCE_SUFFICIENCY",
+    "SUCCESS_CAUSES",
+    "FAILURE_CAUSES",
+    "CRITICAL_ASSUMPTIONS",
+    "VERIFICATION_REQUIREMENTS",
+    "EFFICIENCY_AND_RISK",
+    "CREDIT_ASSIGNMENT",
+)
+
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser()
     parser.add_argument("--config", required=True)
     parser.add_argument("--prompts", required=True)
     parser.add_argument("--output", required=True)
+    parser.add_argument("--mode", choices=("simple", "patch"), default="simple")
     parser.add_argument(
         "--sample",
         action="append",
@@ -61,17 +89,6 @@ def lexical_tokens(text: str) -> set[str]:
 def metrics(before: str, candidate: str) -> dict[str, Any]:
     before_tokens = lexical_tokens(before)
     candidate_tokens = lexical_tokens(candidate)
-    headings = (
-        "TRAJECTORY_VALUE_CRITERION",
-        "GOAL_COMPLETION",
-        "EVIDENCE_SUFFICIENCY",
-        "SUCCESS_CAUSES",
-        "FAILURE_CAUSES",
-        "CRITICAL_ASSUMPTIONS",
-        "VERIFICATION_REQUIREMENTS",
-        "EFFICIENCY_AND_RISK",
-        "CREDIT_ASSIGNMENT",
-    )
     return {
         "changed": candidate != before,
         "chars_before": len(before),
@@ -83,9 +100,50 @@ def metrics(before: str, candidate: str) -> dict[str, Any]:
         "new_token_fraction": len(candidate_tokens - before_tokens)
         / max(1, len(candidate_tokens)),
         "required_heading_counts": {
-            heading: candidate.count(heading) for heading in headings
+            heading: candidate.count(heading) for heading in HEADINGS
         },
     }
+
+
+def parse_json_object(response: str) -> dict[str, Any]:
+    text = response.strip()
+    fenced = re.search(r"```(?:json)?\s*(\{.*?\})\s*```", text, re.DOTALL)
+    if fenced:
+        text = fenced.group(1)
+    else:
+        match = re.search(r"\{.*\}", text, re.DOTALL)
+        if match:
+            text = match.group(0)
+    value = json.loads(text)
+    if not isinstance(value, dict):
+        raise ValueError("Patch response is not a JSON object")
+    return value
+
+
+def apply_credit_assignment_patch(
+    before: str, response: str
+) -> tuple[str, str, dict[str, Any] | None]:
+    try:
+        patch = parse_json_object(response)
+        if set(patch) != {"action", "replacement"}:
+            raise ValueError("Patch has unexpected keys")
+        if patch["action"] != "replace_credit_assignment":
+            raise ValueError("Patch action is not replace_credit_assignment")
+        replacement = patch["replacement"]
+        if not isinstance(replacement, str) or not replacement.strip():
+            raise ValueError("Patch replacement is empty")
+        replacement = replacement.strip()
+        if len(replacement) > 600:
+            raise ValueError("Patch replacement exceeds 600 characters")
+        if any(heading in replacement for heading in HEADINGS):
+            raise ValueError("Patch replacement contains a criterion heading")
+        heading_match = re.search(r"(?m)^CREDIT_ASSIGNMENT\s*:\s*", before)
+        if not heading_match or len(re.findall(r"(?m)^CREDIT_ASSIGNMENT\s*:", before)) != 1:
+            raise ValueError("Criterion does not contain exactly one CREDIT_ASSIGNMENT")
+        candidate = before[: heading_match.end()] + "\n" + replacement
+        return candidate, "applied", patch
+    except (json.JSONDecodeError, TypeError, ValueError) as exc:
+        return before, f"rejected: {exc}", None
 
 
 def load_samples(path: Path, requested: set[tuple[str, int]]) -> list[dict[str, Any]]:
@@ -136,23 +194,39 @@ def main() -> None:
         ]
         before = str(row.get("criterion_before") or "")
         historical_response = str(row.get("response") or "")
-        response = provider.generate_with_role(
-            [
-                {"role": "system", "content": SIMPLE_SYSTEM_PROMPT},
-                {"role": "user", "content": str(row.get("user_prompt") or "")},
-            ],
-            usage_role="critic_prompt_replay_simple",
-            temperature=0.0,
-            max_tokens=int(config.vpi.textgrad_max_tokens),
-        )
-        candidate = extract_candidate(response)
+        reward_spread = max(rewards) - min(rewards)
+        patch = None
+        if args.mode == "patch" and reward_spread == 0:
+            response = "<CODE_NOOP reason=zero_reward_spread>"
+            candidate = before
+            update_status = "code_noop_zero_spread"
+        else:
+            system_prompt = (
+                PATCH_SYSTEM_PROMPT if args.mode == "patch" else SIMPLE_SYSTEM_PROMPT
+            )
+            response = provider.generate_with_role(
+                [
+                    {"role": "system", "content": system_prompt},
+                    {"role": "user", "content": str(row.get("user_prompt") or "")},
+                ],
+                usage_role=f"critic_prompt_replay_{args.mode}",
+                temperature=0.0,
+                max_tokens=(800 if args.mode == "patch" else int(config.vpi.textgrad_max_tokens)),
+            )
+            if args.mode == "patch":
+                candidate, update_status, patch = apply_credit_assignment_patch(
+                    before, response
+                )
+            else:
+                candidate = extract_candidate(response)
+                update_status = "generated_full_criterion"
         historical_candidate = extract_candidate(historical_response)
         payload = {
             "task_id": context.get("group_task_id"),
             "epoch": context.get("epoch"),
             "region_id": row.get("region_id"),
             "rewards": rewards,
-            "reward_spread": max(rewards) - min(rewards),
+            "reward_spread": reward_spread,
             "prompt_chars": len(str(row.get("user_prompt") or "")),
             "prompt_sha256": hashlib.sha256(
                 str(row.get("user_prompt") or "").encode("utf-8")
@@ -161,10 +235,15 @@ def main() -> None:
             "historical_response": historical_response,
             "historical_candidate": historical_candidate,
             "historical_metrics": metrics(before, historical_candidate),
-            "simple_system_prompt": SIMPLE_SYSTEM_PROMPT,
-            "simple_response": response,
-            "simple_candidate": candidate,
-            "simple_metrics": metrics(before, candidate),
+            "mode": args.mode,
+            "trial_system_prompt": (
+                PATCH_SYSTEM_PROMPT if args.mode == "patch" else SIMPLE_SYSTEM_PROMPT
+            ),
+            "trial_response": response,
+            "trial_candidate": candidate,
+            "trial_metrics": metrics(before, candidate),
+            "update_status": update_status,
+            "parsed_patch": patch,
         }
         with result_path.open("a", encoding="utf-8") as handle:
             handle.write(json.dumps(payload, ensure_ascii=False) + "\n")
@@ -175,7 +254,9 @@ def main() -> None:
                     "epoch": payload["epoch"],
                     "rewards": rewards,
                     "historical": payload["historical_metrics"],
-                    "simple": payload["simple_metrics"],
+                    "mode": args.mode,
+                    "update_status": update_status,
+                    "trial": payload["trial_metrics"],
                 },
                 ensure_ascii=False,
             ),
