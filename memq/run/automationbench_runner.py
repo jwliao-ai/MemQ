@@ -313,6 +313,9 @@ class AutomationBenchRunner:
                 "automationbench_actor_include_trajectory",
                 False,
             )),
+            actor_include_partial_credit=bool(
+                self.ab.actor_include_partial_credit
+            ),
             actor_include_benchmark_assertions=bool(getattr(
                 self.config.vpi,
                 "automationbench_actor_include_assertions",
@@ -1343,6 +1346,9 @@ class AutomationBenchRunner:
                 ),
                 "memrl_raw_partial_credit_q": bool(
                     getattr(self.ab, "memrl_q_guide_enabled", False)
+                ),
+                "actor_include_partial_credit": bool(
+                    self.ab.actor_include_partial_credit
                 ),
             },
             "started_at": datetime.now().isoformat(),

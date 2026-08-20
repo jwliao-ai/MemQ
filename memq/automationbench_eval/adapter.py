@@ -326,6 +326,7 @@ def format_memory_context(
     strip_trajectory: bool,
     *,
     include_textgrad_trajectory: bool = True,
+    include_partial_credit: bool = True,
     include_benchmark_assertions: bool = False,
 ) -> str:
     if not memories:
@@ -360,8 +361,9 @@ def format_memory_context(
                 else f"Q_TEXT:\n{q_text}"
             )
             diagnostics = dict(metadata.get("reflection_diagnostics") or {})
-            feedback = {
-                "partial_credit": float(
+            feedback: dict[str, Any] = {}
+            if include_partial_credit:
+                feedback["partial_credit"] = float(
                     diagnostics.get(
                         "partial_credit",
                         metadata.get(
@@ -371,42 +373,45 @@ def format_memory_context(
                     )
                     or 0.0
                 )
-            }
             if include_benchmark_assertions:
                 feedback["benchmark_assertions"] = list(
                     diagnostics.get("benchmark_assertions") or []
                 )
             block = (
                 f"[TEXTUAL MEMORY {index}]\n"
-                f"{q_block}\n\n"
-                "HISTORICAL EVALUATOR FEEDBACK:\n"
-                f"{json.dumps(feedback, ensure_ascii=False, indent=2)}"
+                f"{q_block}"
             )
+            if feedback:
+                block += (
+                    "\n\nHISTORICAL EVALUATOR FEEDBACK:\n"
+                    f"{json.dumps(feedback, ensure_ascii=False, indent=2)}"
+                )
             if include_textgrad_trajectory and historical_response:
                 block += f"\n\nHISTORICAL RESPONSE:\n{historical_response}"
             lines.append(block)
             continue
         if source_algorithm in {"memrl", "memrl_q_guide"}:
             diagnostics = dict(metadata.get("reflection_diagnostics") or {})
-            feedback = {
-                "partial_credit": float(
+            feedback: dict[str, Any] = {}
+            if include_partial_credit:
+                feedback["partial_credit"] = float(
                     diagnostics.get(
                         "partial_credit",
                         metadata.get("partial_credit_diagnostic", 0.0),
                     )
                     or 0.0
                 )
-            }
             if include_benchmark_assertions:
                 feedback["benchmark_assertions"] = list(
                     diagnostics.get("benchmark_assertions") or []
                 )
-            lines.append(
-                f"[MEMRL MEMORY {index}]\n"
-                f"{content}\n\n"
-                "HISTORICAL EVALUATOR FEEDBACK:\n"
-                f"{json.dumps(feedback, ensure_ascii=False, indent=2)}"
-            )
+            block = f"[MEMRL MEMORY {index}]\n{content}"
+            if feedback:
+                block += (
+                    "\n\nHISTORICAL EVALUATOR FEEDBACK:\n"
+                    f"{json.dumps(feedback, ensure_ascii=False, indent=2)}"
+                )
+            lines.append(block)
             continue
         if strip_trajectory:
             marker = content.find("TRAJECTORY:")
@@ -484,6 +489,7 @@ class MemQRetryingOpenAIChatClient(RetryingOpenAIChatCompletionsClient):
         memrl_q_guide_topk: int = 3,
         memrl_q_guide_task_dedup: bool = True,
         textgrad_actor_include_trajectory: bool = True,
+        actor_include_partial_credit: bool = True,
         actor_include_benchmark_assertions: bool = False,
     ) -> None:
         super().__init__(config)
@@ -511,6 +517,7 @@ class MemQRetryingOpenAIChatClient(RetryingOpenAIChatCompletionsClient):
         self.textgrad_actor_include_trajectory = bool(
             textgrad_actor_include_trajectory
         )
+        self.actor_include_partial_credit = bool(actor_include_partial_credit)
         self.actor_include_benchmark_assertions = bool(
             actor_include_benchmark_assertions
         )
@@ -646,6 +653,9 @@ class MemQRetryingOpenAIChatClient(RetryingOpenAIChatCompletionsClient):
             self.strip_success_trajectory,
             include_textgrad_trajectory=bool(getattr(
                 self, "textgrad_actor_include_trajectory", True
+            )),
+            include_partial_credit=bool(getattr(
+                self, "actor_include_partial_credit", True
             )),
             include_benchmark_assertions=bool(getattr(
                 self, "actor_include_benchmark_assertions", False

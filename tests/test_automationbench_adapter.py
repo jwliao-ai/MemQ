@@ -159,6 +159,28 @@ def test_verifier_assertions_can_be_hidden_from_actor_memory():
     assert "record_updated" in actor_oracle
 
 
+def test_partial_credit_can_be_hidden_from_actor_memory():
+    memory = {
+        "content": "Reusable reflection",
+        "metadata": {
+            "source_algorithm": "memrl_q_guide",
+            "reflection_diagnostics": {"partial_credit": 0.5},
+            "partial_credit_diagnostic": 0.5,
+        },
+    }
+
+    context = format_memory_context(
+        [memory],
+        strip_trajectory=False,
+        include_partial_credit=False,
+        include_benchmark_assertions=False,
+    )
+
+    assert "Reusable reflection" in context
+    assert "partial_credit" not in context
+    assert "HISTORICAL EVALUATOR FEEDBACK:" not in context
+
+
 def test_success_proceduralization_uses_assertions_without_storing_them_verbatim():
     class CaptureLLM:
         def __init__(self):

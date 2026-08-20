@@ -163,6 +163,14 @@ class AutomationBenchConfig(BaseModel):
             "verifier mode also includes deterministic benchmark assertion results."
         ),
     )
+    actor_include_partial_credit: bool = Field(
+        default=True,
+        description=(
+            "Whether retrieved actor memories expose historical partial credit. "
+            "Disable this for learner-only partial-credit ablations so the score "
+            "can supervise reflection or numeric Q without entering the actor prompt."
+        ),
+    )
 
     @field_validator("reflection_diagnostics_mode")
     @classmethod
