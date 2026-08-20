@@ -561,6 +561,12 @@ class AutomationBenchRunner:
             include_benchmark_assertions=mode == "verifier",
         )
 
+    def _uses_partial_credit_q(self) -> bool:
+        configured = getattr(self.ab, "memrl_partial_credit_q_enabled", None)
+        if configured is not None:
+            return bool(configured)
+        return bool(getattr(self.ab, "memrl_q_guide_enabled", False))
+
     def _fingerprint(self) -> str:
         memories = []
         for item in self.memory_service._store.get_all():
@@ -1041,9 +1047,7 @@ class AutomationBenchRunner:
                     self.memid_pair[str(memory_id)] = retrieved_ids[index]
                 self.memory_service._update_q_max()
         if uses_numeric_q:
-            raw_rewards = (
-                getattr(self.ab, "memrl_q_guide_enabled", False) is True
-            )
+            raw_rewards = self._uses_partial_credit_q()
             if raw_rewards:
                 q_results = self.memory_service.update_values(
                     outcome_rewards,
@@ -1345,11 +1349,12 @@ class AutomationBenchRunner:
                     getattr(self.ab, "memrl_q_guide_task_dedup", True)
                 ),
                 "memrl_raw_partial_credit_q": bool(
-                    getattr(self.ab, "memrl_q_guide_enabled", False)
+                    self._uses_partial_credit_q()
                 ),
                 "actor_include_partial_credit": bool(
                     self.ab.actor_include_partial_credit
                 ),
+                "memrl_partial_credit_q": self._uses_partial_credit_q(),
             },
             "started_at": datetime.now().isoformat(),
         }

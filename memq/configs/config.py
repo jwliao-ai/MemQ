@@ -171,6 +171,14 @@ class AutomationBenchConfig(BaseModel):
             "can supervise reflection or numeric Q without entering the actor prompt."
         ),
     )
+    memrl_partial_credit_q_enabled: Optional[bool] = Field(
+        default=None,
+        description=(
+            "Whether MemRL numeric-Q updates use raw partial credit instead of "
+            "binary exact success. None preserves the legacy behavior coupled to "
+            "memrl_q_guide_enabled; set explicitly for controlled ablations."
+        ),
+    )
 
     @field_validator("reflection_diagnostics_mode")
     @classmethod

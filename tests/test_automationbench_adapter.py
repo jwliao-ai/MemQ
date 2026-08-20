@@ -181,6 +181,22 @@ def test_partial_credit_can_be_hidden_from_actor_memory():
     assert "HISTORICAL EVALUATOR FEEDBACK:" not in context
 
 
+@pytest.mark.parametrize(
+    ("configured", "q_guide", "expected"),
+    [(False, True, False), (True, False, True), (None, True, True), (None, False, False)],
+)
+def test_partial_credit_q_can_be_decoupled_from_q_guide(
+    configured, q_guide, expected
+):
+    runner = object.__new__(AutomationBenchRunner)
+    runner.ab = SimpleNamespace(
+        memrl_partial_credit_q_enabled=configured,
+        memrl_q_guide_enabled=q_guide,
+    )
+
+    assert runner._uses_partial_credit_q() is expected
+
+
 def test_success_proceduralization_uses_assertions_without_storing_them_verbatim():
     class CaptureLLM:
         def __init__(self):
