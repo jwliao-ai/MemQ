@@ -5,7 +5,7 @@
 from __future__ import annotations
 
 import argparse
-import importlib.metadata
+import inspect
 import json
 import logging
 import os
@@ -70,23 +70,14 @@ def sanitized_config(config: MempConfig) -> dict:
     return scrub(payload)
 
 
-def load_official_textgrad() -> None:
-    """Pin official TextGrad before lazy-importing the VPI implementation."""
-    original_path = list(sys.path)
-    try:
-        sys.path = [
-            entry
-            for entry in sys.path
-            if Path(entry or os.getcwd()).resolve() != PROJECT_ROOT
-        ]
-        import textgrad
-    finally:
-        sys.path = original_path
-    if importlib.metadata.version("textgrad") != "0.1.8":
-        raise RuntimeError("AutomationBench VPI requires official textgrad==0.1.8")
-    if PROJECT_ROOT in Path(textgrad.__file__).resolve().parents:
+def validate_automationbench_textgrad() -> None:
+    """Require the conservative optimizer extension used by this experiment."""
+    from textgrad.optimizer import TGD
+
+    if "use_full_variable" not in inspect.signature(TGD.__init__).parameters:
         raise RuntimeError(
-            f"Refusing vendored TextGrad at {textgrad.__file__}; use official site-packages"
+            "AutomationBench TextGrad requires an optimizer with "
+            "use_full_variable support"
         )
 
 
@@ -115,7 +106,7 @@ def main() -> None:
         "memrl_textgrad",
         "memrl_textgrad_rerank",
     }:
-        load_official_textgrad()
+        validate_automationbench_textgrad()
     llm_provider = OpenAILLM(
         api_key=config.llm.api_key,
         base_url=config.llm.base_url,
