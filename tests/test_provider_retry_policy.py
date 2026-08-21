@@ -2,7 +2,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from memq.providers.base import (
+from mrl_tg.providers.base import (
     API_MAX_RETRIES,
     API_RETRY_DELAYS,
     get_retry_delay,
@@ -29,8 +29,8 @@ def test_openai_provider_disables_sdk_retries(monkeypatch, tmp_path):
         captured.update(kwargs)
         return object()
 
-    monkeypatch.setattr("memq.providers.llm.OpenAI", fake_openai)
-    from memq.providers.llm import OpenAILLM
+    monkeypatch.setattr("mrl_tg.providers.llm.OpenAI", fake_openai)
+    from mrl_tg.providers.llm import OpenAILLM
 
     OpenAILLM(
         api_key="test-key",
@@ -47,8 +47,8 @@ def test_embedding_provider_disables_sdk_retries(monkeypatch, tmp_path):
         captured.update(kwargs)
         return object()
 
-    monkeypatch.setattr("memq.providers.embedding.OpenAI", fake_openai)
-    from memq.providers.embedding import OpenAIEmbedder
+    monkeypatch.setattr("mrl_tg.providers.embedding.OpenAI", fake_openai)
+    from mrl_tg.providers.embedding import OpenAIEmbedder
 
     OpenAIEmbedder(
         api_key="test-key",

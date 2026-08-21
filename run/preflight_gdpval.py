@@ -7,7 +7,7 @@ import argparse
 import json
 from pathlib import Path
 
-from memq.gdpval import validate_dataset, write_routing_manifest
+from mrl_tg.gdpval import validate_dataset, write_routing_manifest
 
 
 def main() -> None:

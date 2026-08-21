@@ -3,7 +3,7 @@ set -euo pipefail
 
 ROOT="/inspire/hdd/project/multi-agent/liaojunwei-p-liaojunwei/haotin/memrl2"
 DATA="/inspire/hdd/project/multi-agent/liaojunwei-p-liaojunwei/haotin/benchmarks/gdpval/openai-gdpval"
-PY="/inspire/hdd/project/multi-agent/liaojunwei-p-liaojunwei/haotin/.venvs/healthbench-vpi/bin/python"
+PY="${MRL_TG_PYTHON:-python}"
 MANIFEST="$ROOT/configs/routing/gdpval_gold_occupation44.jsonl"
 REPORT="$ROOT/results/gdpval/deployment_preflight.json"
 

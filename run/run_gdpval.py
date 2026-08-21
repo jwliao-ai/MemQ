@@ -15,20 +15,20 @@ import docker
 import yaml
 from requests.adapters import HTTPAdapter
 
-from memq.configs.config import RLConfig, VPIConfig
-from memq.gdpval_actor import (
+from mrl_tg.configs.config import RLConfig, VPIConfig
+from mrl_tg.gdpval_actor import (
     DockerArtifactPool,
     DockerOfficeRenderer,
     GDPvalArtifactActor,
     RoundRobinActorProvider,
 )
-from memq.gdpval_artifacts import ArtifactInspector
-from memq.gdpval_grader import GDPvalLocalRubricGrader
-from memq.providers.embedding import OpenAIEmbedder
-from memq.providers.llm import OpenAILLM
-from memq.run.gdpval_runner import GDPvalRunner
-from memq.service.memory_service import MemoryService
-from memq.service.strategies import BuildStrategy, RetrieveStrategy, StrategyConfiguration, UpdateStrategy
+from mrl_tg.gdpval_artifacts import ArtifactInspector
+from mrl_tg.gdpval_grader import GDPvalLocalRubricGrader
+from mrl_tg.providers.embedding import OpenAIEmbedder
+from mrl_tg.providers.llm import OpenAILLM
+from mrl_tg.run.gdpval_runner import GDPvalRunner
+from mrl_tg.service.memory_service import MemoryService
+from mrl_tg.service.strategies import BuildStrategy, RetrieveStrategy, StrategyConfiguration, UpdateStrategy
 
 
 ROOT = Path(__file__).resolve().parents[1]

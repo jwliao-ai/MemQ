@@ -1,8 +1,10 @@
 import json
 from pathlib import Path
 
-from memq.gdpval_artifacts import ArtifactInspector
-from memq.gdpval_grader import (
+import pytest
+
+from mrl_tg.gdpval_artifacts import ArtifactInspector
+from mrl_tg.gdpval_grader import (
     GDPvalLocalRubricGrader,
     _validate_grades,
     _compact_inspection,
@@ -114,7 +116,7 @@ def test_text_and_zip_inspection(tmp_path):
 
 
 def test_xlsx_scan_budget_applies_to_each_sheet(tmp_path):
-    import openpyxl
+    openpyxl = pytest.importorskip("openpyxl")
 
     path = tmp_path / "workbook.xlsx"
     workbook = openpyxl.Workbook()

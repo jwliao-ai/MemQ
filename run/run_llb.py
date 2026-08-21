@@ -43,18 +43,18 @@ if str(LLB_ROOT) not in sys.path:
     sys.path.insert(0, str(LLB_ROOT))
 
 # --- Import all our components ---
-from memq.configs.config import MempConfig
-from memq.service.memory_service import MemoryService
-from memq.service.strategies import (
+from mrl_tg.configs.config import MempConfig
+from mrl_tg.service.memory_service import MemoryService
+from mrl_tg.service.strategies import (
     BuildStrategy,
     RetrieveStrategy,
     UpdateStrategy,
     StrategyConfiguration,
 )
-from memq.providers.llm import OpenAILLM
-from memq.providers.embedding import OpenAIEmbedder
-from memq.run.llb_rl_runner import LLBRunner
-from memq.trace.llb_jsonl import apply_trace_env_from_experiment_config
+from mrl_tg.providers.llm import OpenAILLM
+from mrl_tg.providers.embedding import OpenAIEmbedder
+from mrl_tg.run.llb_rl_runner import LLBRunner
+from mrl_tg.trace.llb_jsonl import apply_trace_env_from_experiment_config
 
 
 # (The setup_logging function remains the same)

@@ -8,9 +8,9 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 
-from memq.service.memory_store import MemoryStore
-from memq.vpi import VPIController
-from memq.vpi.critic import (
+from mrl_tg.service.memory_store import MemoryStore
+from mrl_tg import VPIController
+from mrl_tg.critic import (
     trajectory_gradient_requires_update,
     validate_trajectory_gradient,
 )

@@ -19,7 +19,7 @@ from pathlib import Path
 
 import yaml
 
-from memq.configs.config import MempConfig
+from mrl_tg.configs.config import MempConfig
 
 root = Path(sys.argv[1])
 config_path = Path(sys.argv[2])

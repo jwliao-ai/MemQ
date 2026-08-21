@@ -3,19 +3,19 @@ from __future__ import annotations
 import json
 from types import SimpleNamespace
 
-from memq.automationbench_eval.reflection_diagnostics import (
+from mrl_tg.automationbench_eval.reflection_diagnostics import (
     build_reflection_diagnostics,
     validate_public_diagnostics,
     validate_reflection_diagnostics,
 )
-from memq.vpi.critic import (
+from mrl_tg.critic import (
     AUTOMATIONBENCH_UNIFIED_EVIDENCE_CONTRACT,
     RegionalTextGradCritic,
     TextualValueSignal,
 )
-from memq.vpi.controller import VPIController
-from memq.vpi.prompts import TRAJECTORY_Q_SYSTEM
-from memq.vpi.textgrad_engine import ProviderTextGradEngine
+from mrl_tg.controller import VPIController
+from mrl_tg.prompts import TRAJECTORY_Q_SYSTEM
+from mrl_tg.textgrad_engine import ProviderTextGradEngine
 
 
 INITIAL_CRITERION = """TRAJECTORY_VALUE_CRITERION:
@@ -278,7 +278,6 @@ def test_automationbench_epoch_end_single_uses_unified_path_without_td_prepass()
 
     controller = VPIController.__new__(VPIController)
     controller.config = SimpleNamespace(
-        healthbench_unified_textgrad_update=False,
         automationbench_unified_textgrad_update=True,
         max_workers=1,
     )
@@ -414,7 +413,6 @@ def test_automationbench_group_history_progresses_to_recent_four():
         automationbench_unified_textgrad_update=True,
         automationbench_task_group_textgrad=True,
         automationbench_group_size=4,
-        healthbench_self_batch_enabled=False,
     )
     controller.trajectory_versions_by_task_id = {}
     lengths = []
@@ -452,7 +450,6 @@ def test_automationbench_random_group_keeps_history_and_always_includes_current(
         automationbench_group_size=4,
         automationbench_group_sampling="current_plus_uniform_history",
         automationbench_group_history_size=0,
-        healthbench_self_batch_enabled=False,
     )
     controller.trajectory_versions_by_task_id = {}
     for epoch in range(1, 9):

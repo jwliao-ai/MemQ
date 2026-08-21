@@ -7,7 +7,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from memq.automationbench_eval.adapter import (
+from mrl_tg.automationbench_eval.adapter import (
     AsyncRequestRateLimiter,
     MEMORY_REFERENCE_POLICY,
     MemQRetryingOpenAIChatClient,
@@ -20,13 +20,13 @@ from memq.automationbench_eval.adapter import (
     retry_delay,
     split_public_datasets,
 )
-from memq.configs.config import ExperimentConfig
-from memq.run.automationbench_runner import AutomationBenchRunner
-from memq.run.memory_quality import MemoryQualityTracker
-from memq.run.selfrag_utils import SelfRAGRetrievalPlan
-from memq.service.builders import ProceduralizationBuilder
-from memq.service.memory_service import MemoryService
-from memq.service.updater import _learner_diagnostic_context, _with_textual_guidance
+from mrl_tg.configs.config import ExperimentConfig
+from mrl_tg.run.automationbench_runner import AutomationBenchRunner
+from mrl_tg.run.memory_quality import MemoryQualityTracker
+from mrl_tg.run.selfrag_utils import SelfRAGRetrievalPlan
+from mrl_tg.service.builders import ProceduralizationBuilder
+from mrl_tg.service.memory_service import MemoryService
+from mrl_tg.service.updater import _learner_diagnostic_context, _with_textual_guidance
 
 
 def test_retry_delay_is_exponential_and_capped():
@@ -911,11 +911,11 @@ def test_self_rag_client_records_controller_and_rerank_diagnostics(monkeypatch):
     client.self_rag_reranker_max_tokens = 8192
     client.self_rag_max_retries = 1
     monkeypatch.setattr(
-        "memq.automationbench_eval.adapter.plan_self_rag_retrieval",
+        "mrl_tg.automationbench_eval.adapter.plan_self_rag_retrieval",
         lambda **_: SelfRAGRetrievalPlan(True, "refined query", 1, 0.9, "use it"),
     )
     monkeypatch.setattr(
-        "memq.automationbench_eval.adapter.rerank_self_rag_memories",
+        "mrl_tg.automationbench_eval.adapter.rerank_self_rag_memories",
         lambda **kwargs: (kwargs["retrieved_mems"], [{"memory_id": "m1"}]),
     )
     state = {

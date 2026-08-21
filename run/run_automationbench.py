@@ -16,12 +16,12 @@ from pathlib import Path
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PROJECT_ROOT))
 
-from memq.configs.config import MempConfig
-from memq.providers.embedding import OpenAIEmbedder
-from memq.providers.llm import OpenAILLM
-from memq.run.automationbench_runner import AutomationBenchRunner
-from memq.service.memory_service import MemoryService
-from memq.service.strategies import (
+from mrl_tg.configs.config import MempConfig
+from mrl_tg.providers.embedding import OpenAIEmbedder
+from mrl_tg.providers.llm import OpenAILLM
+from mrl_tg.run.automationbench_runner import AutomationBenchRunner
+from mrl_tg.service.memory_service import MemoryService
+from mrl_tg.service.strategies import (
     BuildStrategy,
     RetrieveStrategy,
     StrategyConfiguration,

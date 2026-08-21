@@ -1,5 +1,5 @@
 [project]
-name = "memq"
+name = "mrl-tg"
 version = "0.1.0"
 description = "MemQ: Self-evolving agents via runtime reinforcement learning on episodic memory"
 readme = "README.md"
@@ -55,7 +55,7 @@ dev = [
 ]
 
 [project.scripts]
-memq = "memq.cli.main:cli"
+mrl-tg = "mrl_tg.cli.main:cli"
 
 [project.urls]
 Homepage = "https://github.com/MemTensor/MemQ"
@@ -69,13 +69,13 @@ build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
 where = ["."]
-include = ["memq*"]
+include = ["mrl_tg*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 python_files = ["test_*.py"]
 addopts = [
-    "--cov=memq",
+    "--cov=mrl_tg",
     "--cov-report=term-missing",
     "--cov-report=html",
     "-v"

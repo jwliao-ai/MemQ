@@ -12,14 +12,14 @@ from pathlib import Path
 project_root = Path(__file__).parent.parent
 sys.path.insert(0, str(project_root))
 
-from memq.configs.config import MempConfig
-from memq.service.memory_service import MemoryService
-from memq.service.strategies import (
+from mrl_tg.configs.config import MempConfig
+from mrl_tg.service.memory_service import MemoryService
+from mrl_tg.service.strategies import (
     BuildStrategy, RetrieveStrategy, UpdateStrategy, StrategyConfiguration,
 )
-from memq.providers.llm import OpenAILLM
-from memq.providers.embedding import OpenAIEmbedder
-from memq.run.mmmu_runner import MMMURunner
+from mrl_tg.providers.llm import OpenAILLM
+from mrl_tg.providers.embedding import OpenAIEmbedder
+from mrl_tg.run.mmmu_runner import MMMURunner
 
 
 def setup_logging(project_root: Path, name: str):

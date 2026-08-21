@@ -7,10 +7,10 @@ import argparse
 import json
 from pathlib import Path
 
-from memq.gdpval import load_tasks
-from memq.gdpval_artifacts import ArtifactInspector
-from memq.gdpval_grader import GDPvalLocalRubricGrader
-from memq.providers.llm import OpenAILLM
+from mrl_tg.gdpval import load_tasks
+from mrl_tg.gdpval_artifacts import ArtifactInspector
+from mrl_tg.gdpval_grader import GDPvalLocalRubricGrader
+from mrl_tg.providers.llm import OpenAILLM
 
 
 def main() -> None:

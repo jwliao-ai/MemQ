@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import unittest
 
-from memq.lifelongbench_eval.memory_context import format_llb_memory_context
+from mrl_tg.lifelongbench_eval.memory_context import format_llb_memory_context
 
 
 class LLBMemoryContextTest(unittest.TestCase):

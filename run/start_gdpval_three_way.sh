@@ -2,7 +2,7 @@
 set -euo pipefail
 
 ROOT="/inspire/hdd/project/multi-agent/liaojunwei-p-liaojunwei/haotin/memrl2"
-PY="/inspire/hdd/project/multi-agent/liaojunwei-p-liaojunwei/haotin/.venvs/healthbench-vpi/bin/python"
+PY="${MRL_TG_PYTHON:-python}"
 MODE="${1:-preflight}"
 mkdir -p "$ROOT/logs/gdpval_launch"
 

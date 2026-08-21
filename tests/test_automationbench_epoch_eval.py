@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from memq.run.automationbench_runner import AutomationBenchRunner
+from mrl_tg.run.automationbench_runner import AutomationBenchRunner
 
 
 @pytest.mark.asyncio
@@ -27,6 +27,7 @@ async def test_periodic_frozen_eval_precedes_commit_and_is_reused_as_final(tmp_p
         batch_size=50,
     )
     runner.ab = SimpleNamespace(max_concurrent=50, strict_assertions=True)
+    runner.ab.actor_include_partial_credit = False
     runner.rl = SimpleNamespace(
         topk=5,
         epsilon=0.0,

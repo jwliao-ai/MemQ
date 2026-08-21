@@ -1,8 +1,8 @@
 from __future__ import annotations
 
-from memq.service.memory_store import MemoryStore
-from memq.service.strategies import StrategyConfiguration
-from memq.service.updater import AdjustmentConfig, AdjustmentUpdater
+from mrl_tg.service.memory_store import MemoryStore
+from mrl_tg.service.strategies import StrategyConfiguration
+from mrl_tg.service.updater import AdjustmentConfig, AdjustmentUpdater
 
 
 class FakeLLM:

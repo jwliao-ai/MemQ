@@ -4,7 +4,7 @@ import sys
 from pathlib import Path
 from types import SimpleNamespace
 
-from memq.run.tb_utils import init_metric_writer
+from mrl_tg.run.tb_utils import init_metric_writer
 
 
 def test_swanlab_writer_uses_runtime_parameter_names_and_explicit_step(

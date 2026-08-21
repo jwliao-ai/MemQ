@@ -2,9 +2,9 @@ import json
 
 import pandas as pd
 
-from memq.gdpval import validate_dataset, write_routing_manifest
-from memq.configs.config import VPIConfig
-from memq.vpi.prompts import (
+from mrl_tg.gdpval import validate_dataset, write_routing_manifest
+from mrl_tg.configs.config import VPIConfig
+from mrl_tg.prompts import (
     GDPVAL_Q_PACKET_INSTRUCTIONS,
     GDPVAL_Q_SYSTEM,
     gdpval_td_prompt,

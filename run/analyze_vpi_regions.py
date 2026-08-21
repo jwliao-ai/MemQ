@@ -9,9 +9,9 @@ from pathlib import Path
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PROJECT_ROOT))
 
-from memq.configs.config import MempConfig
-from memq.providers.embedding import OpenAIEmbedder
-from memq.vpi.region_analysis import analyze_regions
+from mrl_tg.configs.config import MempConfig
+from mrl_tg.providers.embedding import OpenAIEmbedder
+from mrl_tg.region_analysis import analyze_regions
 
 
 def main() -> None:

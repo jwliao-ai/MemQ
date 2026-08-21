@@ -3,8 +3,8 @@ from __future__ import annotations
 import unittest
 from types import SimpleNamespace
 
-from memq.service.memory_service import MemoryService
-from memq.service.memory_store import MemoryStore
+from mrl_tg.service.memory_service import MemoryService
+from mrl_tg.service.memory_store import MemoryStore
 
 
 class FixedEmbedder:

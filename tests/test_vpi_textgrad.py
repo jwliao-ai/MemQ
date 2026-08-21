@@ -11,15 +11,15 @@ from unittest.mock import patch
 
 from textgrad import Variable
 
-from memq.service.memory_store import MemoryStore
-from memq.service.memory_service import MemoryService
-from memq.vpi import VPIController
-from memq.vpi.critic import (
+from mrl_tg.service.memory_store import MemoryStore
+from mrl_tg.service.memory_service import MemoryService
+from mrl_tg import VPIController
+from mrl_tg.critic import (
     TextualValueSignal,
     cap_trajectory_summary,
     validate_trajectory_q_text,
 )
-from memq.vpi.prompts import trajectory_direct_td_prompt
+from mrl_tg.prompts import trajectory_direct_td_prompt
 
 
 class FakeLLM:

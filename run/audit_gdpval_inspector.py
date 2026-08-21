@@ -8,8 +8,8 @@ import json
 from collections import Counter
 from pathlib import Path
 
-from memq.gdpval import load_tasks
-from memq.gdpval_artifacts import ArtifactInspector
+from mrl_tg.gdpval import load_tasks
+from mrl_tg.gdpval_artifacts import ArtifactInspector
 
 
 def main() -> None:

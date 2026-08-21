@@ -13,18 +13,18 @@ from pathlib import Path
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PROJECT_ROOT))
 
-from memq.configs.config import MempConfig
-from memq.providers.llm import OpenAILLM
-from memq.providers.embedding import OpenAIEmbedder
-from memq.service.memory_service import MemoryService
-from memq.service.strategies import (
+from mrl_tg.configs.config import MempConfig
+from mrl_tg.providers.llm import OpenAILLM
+from mrl_tg.providers.embedding import OpenAIEmbedder
+from mrl_tg.service.memory_service import MemoryService
+from mrl_tg.service.strategies import (
     StrategyConfiguration,
     BuildStrategy,
     RetrieveStrategy,
     UpdateStrategy,
 )
-from memq.run.bfcl_rl_runner import BFCLRunner
-from memq.trace.llb_jsonl import apply_trace_env_from_experiment_config
+from mrl_tg.run.bfcl_rl_runner import BFCLRunner
+from mrl_tg.trace.llb_jsonl import apply_trace_env_from_experiment_config
 
 
 def setup_logging(project_root: Path, name: str):
