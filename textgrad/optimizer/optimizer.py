@@ -87,7 +87,8 @@ class TextualGradientDescent(Optimizer):
                  new_variable_tags: List[str]=None,
                  optimizer_system_prompt: str=OPTIMIZER_SYSTEM_PROMPT,
                  in_context_examples: List[str]=None,
-                 gradient_memory: int=0):
+                 gradient_memory: int=0,
+                 use_full_variable: bool=False):
         """TextualGradientDescent optimizer
 
         :param engine: the engine to use for updating variables
@@ -104,6 +105,8 @@ class TextualGradientDescent(Optimizer):
         :type in_context_examples: List[str], optional
         :param gradient_memory: the number of past gradients to store, defaults to 0
         :type gradient_memory: int, optional
+        :param use_full_variable: include the complete current variable in the update prompt
+        :type use_full_variable: bool, optional
         """
         super().__init__(parameters)
 
@@ -121,6 +124,7 @@ class TextualGradientDescent(Optimizer):
         self.gradient_memory = gradient_memory
         self.gradient_memory_dict = defaultdict(list)
         self.do_gradient_memory = (gradient_memory > 0)
+        self.use_full_variable = bool(use_full_variable)
 
     @property
     def constraint_text(self):
@@ -149,7 +153,11 @@ class TextualGradientDescent(Optimizer):
             "variable_desc": variable.get_role_description(),
             "variable_value": variable.value,
             "variable_grad": get_gradient_and_context_text(variable),
-            "variable_short": variable.get_short_value(),
+            "variable_short": (
+                variable.value
+                if self.use_full_variable
+                else variable.get_short_value()
+            ),
             "constraint_text": self.constraint_text,
             "new_variable_start_tag": self.new_variable_tags[0],
             "new_variable_end_tag": self.new_variable_tags[1],

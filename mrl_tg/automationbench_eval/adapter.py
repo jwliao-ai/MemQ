@@ -30,9 +30,9 @@ from mrl_tg.run.selfrag_utils import (
 logger = logging.getLogger(__name__)
 
 MEMORY_REFERENCE_POLICY = (
-    "Reference memories may come from different tasks and are not guaranteed "
-    "solutions. Do not copy their actions or answers. Use each Q_TEXT, historical "
-    "evaluator feedback, and any trajectory that is present as reflection evidence: reuse useful "
+    "Reference memories may come from different tasks and may be not guaranteed "
+    "solutions. Do not copy their actions or answers directly. Use each Q_TEXT, historical "
+    "evaluator feedback, and trajectory that is present as reflection evidence: reuse useful "
     "decisions, avoid observed mistakes, and adapt the approach to the current "
     "task. Re-verify all information and decisions against the current task and "
     "live tool results."
@@ -534,7 +534,10 @@ class MemQRetryingOpenAIChatClient(RetryingOpenAIChatCompletionsClient):
         retrieval_query = query
         retrieval_k = self.retrieve_k
         selfrag_mode = is_selfrag_sampling_algorithm(self.algorithm)
-        textual_q_rerank_mode = self.algorithm == "memrl_textgrad_rerank"
+        textual_q_rerank_mode = self.algorithm in {
+            "vpi",
+            "memrl_textgrad_rerank",
+        }
         diagnostics: dict[str, Any] = {
             "use_retrieval": None,
             "retrieval_score": None,
@@ -570,21 +573,21 @@ class MemQRetryingOpenAIChatClient(RetryingOpenAIChatCompletionsClient):
             retrieval_query = plan.query
             retrieval_k = plan.top_k if plan.use_retrieval else 0
         textual_rerank_diagnostics: dict[str, Any] | None = None
-        if textual_q_rerank_mode:
+        if textual_q_rerank_mode and retrieval_k > 0:
             if self.vpi_controller is None:
                 raise ValueError(
-                    "memrl_textgrad_rerank requires the shared VPI controller"
+                    "AutomationBench TextGrad retrieval requires the shared VPI controller"
                 )
-            dense = self.vpi_controller.retrieve_textual_dense_candidates(
+            raw_candidates = self.vpi_controller.retrieve_textual_dense_candidates(
                 query,
                 region_id=None,
                 k=self.textual_rerank_candidate_k,
                 live_only=True,
             )
             candidates = (
-                deduplicate_memories_by_task_id(dense)
+                deduplicate_memories_by_task_id(raw_candidates)
                 if self.textual_task_dedup
-                else list(dense)
+                else list(raw_candidates)
             )
             memories = self.vpi_controller.rerank_textual_memories(
                 query,
@@ -592,7 +595,8 @@ class MemQRetryingOpenAIChatClient(RetryingOpenAIChatCompletionsClient):
                 task_id=state.get("example_id"),
             )[: self.textual_rerank_k]
             textual_rerank_diagnostics = {
-                "dense_candidates": len(dense),
+                "candidate_source": "textual_dense",
+                "raw_candidates": len(raw_candidates),
                 "after_task_dedup": len(candidates),
                 "selected": len(memories),
                 "selected_ids": [

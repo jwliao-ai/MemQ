@@ -932,7 +932,8 @@ def test_self_rag_client_records_controller_and_rerank_diagnostics(monkeypatch):
     assert state["_self_rag"]["selected_after_rerank"] == 1
 
 
-def test_textgrad_client_uses_global_live_dense_dedup_then_rerank():
+@pytest.mark.parametrize("algorithm", ["vpi", "memrl_textgrad_rerank"])
+def test_textgrad_client_uses_global_live_dense_dedup_then_rerank(algorithm):
     dense = [
         {"memory_id": "m1", "metadata": {"task_id": "sales.same"}},
         {"memory_id": "m2", "metadata": {"task_id": "sales.same"}},
@@ -944,7 +945,7 @@ def test_textgrad_client_uses_global_live_dense_dedup_then_rerank():
         lambda _query, memories, **_kwargs: list(reversed(memories))
     )
     client = object.__new__(MemQRetryingOpenAIChatClient)
-    client.algorithm = "memrl_textgrad_rerank"
+    client.algorithm = algorithm
     client.memory_service = MagicMock()
     client.retrieve_k = 3
     client.sim_threshold = 0.0
@@ -972,12 +973,55 @@ def test_textgrad_client_uses_global_live_dense_dedup_then_rerank():
     assert [item["memory_id"] for item in rerank_candidates] == ["m1", "m3"]
     assert state["_memq_retrieved_ids"] == ["m3", "m1"]
     assert state["_textual_q_rerank"] == {
-        "dense_candidates": 3,
+        "candidate_source": "textual_dense",
+        "raw_candidates": 3,
         "after_task_dedup": 2,
         "selected": 2,
         "selected_ids": ["m3", "m1"],
     }
     assert "q_estimate" not in state["_memq_retrieval_records"][0]
+
+
+def test_hybrid_textgrad_uses_memrl_q_retrieval_without_textual_rerank():
+    ranked = [
+        {"memory_id": "m1", "metadata": {"task_id": "sales.same"}},
+        {"memory_id": "m2", "metadata": {"task_id": "sales.same"}},
+        {"memory_id": "m3", "metadata": {"task_id": "sales.other"}},
+    ]
+    vpi = MagicMock()
+    client = object.__new__(MemQRetryingOpenAIChatClient)
+    client.algorithm = "memrl_textgrad"
+    client.memory_service = MagicMock()
+    client.memory_service.retrieve_query.return_value = {"selected": ranked}
+    client.retrieve_k = 3
+    client.sim_threshold = 0.0
+    client.strip_success_trajectory = False
+    client.self_rag_llm_provider = None
+    client.vpi_controller = vpi
+    client.textual_rerank_candidate_k = 8
+    client.textual_rerank_k = 3
+    client.textual_task_dedup = True
+    client.memrl_q_guide_enabled = True
+    client.memrl_q_guide_candidate_k = 8
+    client.memrl_q_guide_topk = 3
+    client.memrl_q_guide_task_dedup = True
+    state = {
+        "example_id": "sales.current",
+        "prompt": [{"role": "user", "content": "Do the task"}],
+        "info": {"task_name": "sales.current", "initial_state": {}},
+    }
+
+    client._ensure_retrieval(state)
+
+    client.memory_service.retrieve_query.assert_called_once_with(
+        task_description=state["_memq_task_description"],
+        k=8,
+        threshold=0.0,
+    )
+    vpi.retrieve_textual_dense_candidates.assert_not_called()
+    vpi.rerank_textual_memories.assert_not_called()
+    assert state["_memq_retrieved_ids"] == ["m1", "m3"]
+    assert state["_textual_q_rerank"] is None
 
 
 def test_memrl_q_guide_uses_value_ranked_candidates_without_llm_rerank():

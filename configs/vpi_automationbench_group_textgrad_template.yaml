@@ -83,12 +83,17 @@ vpi:
   enabled: true
   value_mode: textual_dynamic
   textual_value_granularity: trajectory
+  textual_rerank_mode: llm_topk
+  textual_rerank_candidate_k: 8
+  textual_rerank_k: 3
   textual_feedback_mode: automationbench_public
   textual_critic_update_mode: direct_td_batch
   textual_update_trigger: epoch_end
   automationbench_unified_textgrad_update: true
   automationbench_task_group_textgrad: true
   automationbench_group_size: 4
+  automationbench_write_qtext_memory: true
+  automationbench_actor_include_trajectory: true
   n_regions: 50
   kmeans_iterations: 50
   write_threshold: 0.0
@@ -102,29 +107,7 @@ vpi:
   disable_thinking: false
   disable_actor_thinking: false
   initial_dimensions: |
-    TRAJECTORY_VALUE_CRITERION:
-    Judge whether the public execution trace satisfies the user's requested end state safely and efficiently.
-
-    GOAL_COMPLETION:
-    Verify that every requested state change and deliverable is actually present in observable tool results.
-
-    EVIDENCE_SUFFICIENCY:
-    Prefer verified live state and successful tool results over plans, intent, or unsupported claims.
-
-    SUCCESS_CAUSES:
-    Credit actions that directly establish required state while preserving already-correct state.
-
-    FAILURE_CAUSES:
-    Detect omitted requirements, failed calls, invalid arguments, wrong resources, and contradictory mutations.
-
-    CRITICAL_ASSUMPTIONS:
-    Treat guessed identifiers, unavailable services, and unverified intermediate state as unresolved risks.
-
-    VERIFICATION_REQUIREMENTS:
-    Require observable confirmation for consequential mutations and final deliverables.
-
-    EFFICIENCY_AND_RISK:
-    Prefer the shortest verified sequence that avoids destructive, irrelevant, or irreversible changes.
-
-    CREDIT_ASSIGNMENT:
-    Attribute outcomes to concrete trajectory decisions and their observed consequences.
+    Judge how useful a completed trajectory is for solving the current task.
+    Prefer trajectories that reach the requested end state with observable tool evidence.
+    Treat omitted requirements, failed calls, unsupported assumptions, and destructive actions as risks.
+    Preserve reusable guidance about what a future attempt should do, check, adapt, or avoid.

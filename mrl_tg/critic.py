@@ -42,7 +42,6 @@ from .prompts import (
     TEXTUAL_VALUE_PACKET_INSTRUCTIONS,
     TEXTUAL_VALUE_SYSTEM,
     textual_memory_prompt,
-    textual_td_prompt,
     textual_value_prompt,
     trajectory_gradient_prompt,
     trajectory_direct_td_prompt,
@@ -52,26 +51,7 @@ from .textgrad_engine import ProviderTextGradEngine
 
 logger = logging.getLogger(__name__)
 
-_Q_TEXT_HEADINGS = (
-    "Q_TEXT",
-    "TRAJECTORY_SUMMARY",
-    "OUTCOME",
-    "EVIDENCE",
-    "CAUSE",
-    "GUIDANCE",
-    "APPLICABILITY",
-)
-
-_Q_TEXT_SECTION_ORDER = (
-    "TRAJECTORY_SUMMARY",
-    "OUTCOME",
-    "EVIDENCE",
-    "CAUSE",
-    "GUIDANCE",
-    "APPLICABILITY",
-)
-
-_TRAJECTORY_CRITERION_HEADINGS = (
+_LEGACY_TRAJECTORY_CRITERION_HEADINGS = (
     "TRAJECTORY_VALUE_CRITERION",
     "GOAL_COMPLETION",
     "EVIDENCE_SUFFICIENCY",
@@ -86,35 +66,30 @@ _TRAJECTORY_CRITERION_HEADINGS = (
 
 
 AUTOMATIONBENCH_OPTIMIZER_SYSTEM_PROMPT = """
-You are a conservative editor of a persistent shared regional
-trajectory-value criterion. Apply the evidence contract, preserve the current
-criterion by default, and follow the requested output format exactly.
+You continuously update a persistent task-local trajectory-value criterion.
+Learn conservatively from repeated attempts of the same task: compare their
+trajectories, Q_TEXT reasoning, scores, and the complete previous criterion before
+deciding what the criterion has learned. Use a low learning rate: retain stable
+knowledge, avoid reacting to incidental details, and follow the requested
+output format exactly.
 """.strip()
 
-AUTOMATIONBENCH_UNIFIED_EVIDENCE_CONTRACT = f"""
-The optimization variable is the current regional trajectory-value criterion.
-The evidence contains the task and, for each rollout, its public execution
-trajectory, reward-blind Q_TEXT, deterministic outcome metrics, benchmark
-assertion results, and diagnostics derived from public tool calls and results.
-Partial credit, assertions, and diagnostics are training supervision; they are
-not inputs available to the forward critic and must not be copied into the
-criterion as metadata.
+AUTOMATIONBENCH_UNIFIED_EVIDENCE_CONTRACT = """
+Update the current task-local criterion from same-task attempts listed oldest
+to newest. Each attempt provides its public trajectory, reward-blind Q_TEXT,
+overall reward, and partial credit. Compare Q_TEXT judgments and outcomes with
+the complete previous criterion. Scores are training supervision, not forward
+inputs, and retrieved memory bodies are absent.
 
-The criterion is shared by every task in regional_scope.peer_task_ids. Treat
-the current task group as local evidence for that shared object. Preserve
-unaffected content exactly. A workflow-specific lesson may be added only with
-an applicability condition visible in a future query or trajectory; do not
-turn one workflow's entities, expected values, or action sequence into an
-unconditional regional requirement.
+Use a low learning rate. Learn only clear, causal, reusable signals: why a
+higher-scoring attempt did better, or which prior assumption repeated evidence
+supports or contradicts. Equal scores may still provide evidence, but equality
+alone is not a reason to edit. Preserve stable knowledge and do not rewrite the
+criterion as a task checklist. Completion and partial progress outweigh step
+count.
 
-Compare the rollouts directly. Step efficiency is secondary and is defined
-only for exact success; never trade completion or partial progress for fewer
-steps. Retrieved memory bodies are deliberately absent.
-
-Return the complete criterion with each heading exactly once:
-{", ".join(_TRAJECTORY_CRITERION_HEADINGS)}. Preserve unaffected headings and
-sentences character-for-character. Return the current criterion unchanged when
-the evidence supports no edit.
+Return the complete concise criterion as plain text, without headings or
+meta-commentary. Return it unchanged when no clear learning signal exists.
 """.strip()
 
 
@@ -328,118 +303,30 @@ def _ensure_confidence_axis_field(value: str) -> str:
 
 
 def _heading_pattern(heading: str) -> str:
-    return rf"(?im)^[ \t]*(?:\*\*)?{re.escape(heading)}:(?:\*\*)?[ \t]*"
-
-
-def validate_trajectory_q_text(text: str) -> None:
-    """Raise ValueError when a trajectory Q packet violates its hard schema."""
-    packet = str(text).strip()
-    missing = [
-        heading
-        for heading in _Q_TEXT_HEADINGS
-        if re.search(_heading_pattern(heading), packet) is None
-    ]
-    if missing:
-        raise ValueError(f"Q_TEXT is missing required headings: {', '.join(missing)}")
-
-    summary_match = re.search(
-        _heading_pattern("TRAJECTORY_SUMMARY")
-        + r"(.*?)"
-        + r"(?=^\s*(?:\*\*)?OUTCOME:(?:\*\*)?)",
-        packet,
-        flags=re.IGNORECASE | re.MULTILINE | re.DOTALL,
+    return (
+        rf"(?im)^[ \t]*(?:\d+\.\s*)?(?:\*\*)?"
+        rf"{re.escape(heading)}:(?:\*\*)?[ \t]*"
     )
-    summary = summary_match.group(1).strip() if summary_match else ""
-    if not summary:
-        raise ValueError("TRAJECTORY_SUMMARY must be non-empty")
-    normalized_summary = re.sub(r"\s+", " ", summary).strip()
-    sentences = [
-        item.strip()
-        for item in re.split(r"(?<=[.!?。！？])(?:\s+|(?=\S))", normalized_summary)
-        if re.search(r"[A-Za-z0-9\u4e00-\u9fff]", item)
-    ]
-    if len(sentences) > 2:
-        raise ValueError("TRAJECTORY_SUMMARY must contain no more than two sentences")
-
-    outcome_match = re.search(
-        _heading_pattern("OUTCOME")
-        + r"\s*(?:[-*]\s*)?(SUCCESS|FAILURE|UNCERTAIN)\b",
-        packet,
-        flags=re.IGNORECASE | re.MULTILINE,
-    )
-    if outcome_match is None:
-        raise ValueError("OUTCOME must be SUCCESS, FAILURE, or UNCERTAIN")
-
-    for index, heading in enumerate(_Q_TEXT_SECTION_ORDER[2:], start=2):
-        next_heading = (
-            _Q_TEXT_SECTION_ORDER[index + 1]
-            if index + 1 < len(_Q_TEXT_SECTION_ORDER)
-            else None
-        )
-        end_pattern = (
-            rf"(?=^\s*(?:\*\*)?{re.escape(next_heading)}:(?:\*\*)?)"
-            if next_heading
-            else r"\Z"
-        )
-        match = re.search(
-            _heading_pattern(heading) + r"(.*?)" + end_pattern,
-            packet,
-            flags=re.IGNORECASE | re.MULTILINE | re.DOTALL,
-        )
-        if match is None or not match.group(1).strip().lstrip("- "):
-            raise ValueError(f"{heading} must be non-empty")
-
-    applicability = re.search(
-        _heading_pattern("APPLICABILITY") + r"(.*)\Z",
-        packet,
-        flags=re.IGNORECASE | re.MULTILINE | re.DOTALL,
-    )
-    applicability_text = applicability.group(1) if applicability else ""
-    for field in ("USE_WHEN", "AVOID_WHEN"):
-        match = re.search(
-            _heading_pattern(field) + r"(.+?)(?=^\s*(?:\*\*)?(?:USE_WHEN|AVOID_WHEN):|\Z)",
-            applicability_text,
-            flags=re.IGNORECASE | re.MULTILINE | re.DOTALL,
-        )
-        if match is None or not match.group(1).strip().lstrip("- "):
-            raise ValueError(f"{field} must be non-empty")
-
-
-
-
-
-
-def cap_trajectory_summary(text: str, *, max_sentences: int = 2) -> str:
-    """Cap only TRAJECTORY_SUMMARY while preserving every other Q_TEXT field."""
-    packet = str(text)
-    match = re.search(
-        _heading_pattern("TRAJECTORY_SUMMARY")
-        + r"(.*?)"
-        + r"(?=^[ \t]*(?:\*\*)?(?:OUTCOME|VALUE_JUDGMENT):(?:\*\*)?)",
-        packet,
-        flags=re.IGNORECASE | re.MULTILINE | re.DOTALL,
-    )
-    if match is None:
-        return packet
-    summary = re.sub(r"\s+", " ", match.group(1)).strip()
-    boundaries = list(re.finditer(r"[.!?。！？](?:\s+|(?=\S)|$)", summary))
-    if len(boundaries) <= int(max_sentences):
-        return packet
-    capped = summary[: boundaries[int(max_sentences) - 1].end()].strip()
-    return packet[: match.start(1)] + "\n" + capped + "\n" + packet[match.end(1) :]
 
 
 def validate_trajectory_criterion(text: str) -> None:
+    """Validate the legacy structured criterion used outside AutomationBench."""
     criterion = str(text).strip()
     missing = [
         heading
-        for heading in _TRAJECTORY_CRITERION_HEADINGS
+        for heading in _LEGACY_TRAJECTORY_CRITERION_HEADINGS
         if re.search(_heading_pattern(heading), criterion) is None
     ]
     if missing:
         raise ValueError(
             f"criterion is missing required headings: {', '.join(missing)}"
         )
+
+
+def validate_automationbench_criterion(text: str) -> None:
+    """AutomationBench criteria are deliberately unstructured; reject only emptiness."""
+    if not str(text).strip():
+        raise ValueError("AutomationBench criteria must not be empty")
 
 
 def parse_json_object(text: str) -> Dict[str, Any]:
@@ -783,21 +670,23 @@ class RegionalTextGradCritic:
             initial_dimensions,
             requires_grad=True,
             role_description=(
-                "persistent shared regional trajectory-value criterion"
+                "persistent task-local trajectory-value criterion"
                 if self.automationbench_unified_textgrad_update
                 else "value function evaluation criterion"
             ),
         )
-        self.optimizer = TGD(
-            parameters=[self.criterion],
-            engine=engine,
-            constraints=[
-                "Keep the criterion high-level and transferable.",
-                "Do not include benchmark answers, option letters, or specific entities.",
-                "Judge probability of eventual task success, not writing style.",
-            ],
-            gradient_memory=gradient_memory,
-        )
+        self.optimizer = None
+        if not self.automationbench_unified_textgrad_update:
+            self.optimizer = TGD(
+                parameters=[self.criterion],
+                engine=engine,
+                constraints=[
+                    "Keep the criterion high-level and transferable.",
+                    "Do not include benchmark answers, option letters, or specific entities.",
+                    "Judge probability of eventual task success, not writing style.",
+                ],
+                gradient_memory=gradient_memory,
+            )
         reward_input_constraint = (
             "Observed reward is supervision only; never write reward, evaluator "
             "labels, system outcomes, or any post-hoc verdict into the criterion "
@@ -818,7 +707,7 @@ class RegionalTextGradCritic:
                 "Keep Q textual; do not add numeric probabilities, Q values, feature weights, bonuses, or penalties.",
                 (
                     "Return the complete criterion and preserve every required heading: "
-                    + ", ".join(_TRAJECTORY_CRITERION_HEADINGS)
+                    + ", ".join(_LEGACY_TRAJECTORY_CRITERION_HEADINGS)
                     + ". Content under each heading may be freely rewritten."
                 ),
                 "Preserve rules not explicitly criticized and prefer replacement or deletion over appending sections.",
@@ -836,6 +725,7 @@ class RegionalTextGradCritic:
                 if self.automationbench_unified_textgrad_update
                 else (gradient_memory if self.trajectory_q_mode else 0)
             ),
+            use_full_variable=self.automationbench_unified_textgrad_update,
             **(
                 {
                     "optimizer_system_prompt": (
@@ -846,44 +736,45 @@ class RegionalTextGradCritic:
                 else {}
             ),
         )
-        self._textual_value_system = Variable(
-            TEXTUAL_VALUE_SYSTEM,
-            requires_grad=False,
-            role_description="textual value-function system prompt",
-        )
-        self._textual_value_call = FormattedLLMCall(
-            engine=engine,
-            format_string=(
-                "{criterion}\n\n"
-                "**State**: {state}\n"
-                "**Action**: {action}\n\n"
-                "{output_contract}"
-            ),
-            fields={
-                "criterion": None,
-                "state": None,
-                "action": None,
-                "output_contract": None,
-            },
-            system_prompt=self._textual_value_system,
-        )
-        self._textual_td_system = Variable(
-            TEXTUAL_TD_SYSTEM,
-            requires_grad=False,
-            role_description="TD error evaluation system prompt",
-        )
-        self._textual_td_call = FormattedLLMCall(
-            engine=engine,
-            format_string=(
-                "**Current Value Estimate**: {current_value}\n\n"
-                "**TD Target**: {td_target}\n\n"
-                "Evaluate the temporal difference error. How accurate is the current "
-                "value estimate compared to the TD target? Provide detailed feedback "
-                "on whether the value is overestimated, underestimated, or accurate."
-            ),
-            fields={"current_value": None, "td_target": None},
-            system_prompt=self._textual_td_system,
-        )
+        if not self.automationbench_unified_textgrad_update:
+            self._textual_value_system = Variable(
+                TEXTUAL_VALUE_SYSTEM,
+                requires_grad=False,
+                role_description="textual value-function system prompt",
+            )
+            self._textual_value_call = FormattedLLMCall(
+                engine=engine,
+                format_string=(
+                    "{criterion}\n\n"
+                    "**State**: {state}\n"
+                    "**Action**: {action}\n\n"
+                    "{output_contract}"
+                ),
+                fields={
+                    "criterion": None,
+                    "state": None,
+                    "action": None,
+                    "output_contract": None,
+                },
+                system_prompt=self._textual_value_system,
+            )
+            self._textual_td_system = Variable(
+                TEXTUAL_TD_SYSTEM,
+                requires_grad=False,
+                role_description="TD error evaluation system prompt",
+            )
+            self._textual_td_call = FormattedLLMCall(
+                engine=engine,
+                format_string=(
+                    "**Current Value Estimate**: {current_value}\n\n"
+                    "**TD Target**: {td_target}\n\n"
+                    "Evaluate the temporal difference error. How accurate is the current "
+                    "value estimate compared to the TD target? Provide detailed feedback "
+                    "on whether the value is overestimated, underestimated, or accurate."
+                ),
+                fields={"current_value": None, "td_target": None},
+                system_prompt=self._textual_td_system,
+            )
         q_system = (
             GDPVAL_Q_SYSTEM
             if self.textual_feedback_mode == "gdpval_rubric"
@@ -910,29 +801,30 @@ class RegionalTextGradCritic:
             },
             system_prompt=self._trajectory_q_system,
         )
-        self._trajectory_td_system = Variable(
-            TRAJECTORY_TD_SYSTEM,
-            requires_grad=False,
-            role_description="trajectory textual TD system prompt",
-        )
-        self._trajectory_td_call = FormattedLLMCall(
-            engine=engine,
-            format_string=(
-                "User query:\n{query}\n\n"
-                "Completed trajectory:\n{trajectory}\n\n"
-                "Trajectory critic Q_TEXT:\n{q_text}\n\n"
-                "Observed terminal target:\n{td_target}\n\n"
-                "{output_contract}"
-            ),
-            fields={
-                "query": None,
-                "trajectory": None,
-                "q_text": None,
-                "td_target": None,
-                "output_contract": None,
-            },
-            system_prompt=self._trajectory_td_system,
-        )
+        if not self.automationbench_unified_textgrad_update:
+            self._trajectory_td_system = Variable(
+                TRAJECTORY_TD_SYSTEM,
+                requires_grad=False,
+                role_description="trajectory textual TD system prompt",
+            )
+            self._trajectory_td_call = FormattedLLMCall(
+                engine=engine,
+                format_string=(
+                    "User query:\n{query}\n\n"
+                    "Completed trajectory:\n{trajectory}\n\n"
+                    "Trajectory critic Q_TEXT:\n{q_text}\n\n"
+                    "Observed terminal target:\n{td_target}\n\n"
+                    "{output_contract}"
+                ),
+                fields={
+                    "query": None,
+                    "trajectory": None,
+                    "q_text": None,
+                    "td_target": None,
+                    "output_contract": None,
+                },
+                system_prompt=self._trajectory_td_system,
+            )
         self.version = 0
         self.update_history: List[str] = []
 
@@ -1639,7 +1531,6 @@ class RegionalTextGradCritic:
             else {}
         )
         diagnostics = dict(outcome.get("reflection_diagnostics") or {})
-        validate_reflection_diagnostics(diagnostics)
         partial_credit = float(
             diagnostics.get(
                 "partial_credit",
@@ -1647,7 +1538,6 @@ class RegionalTextGradCritic:
             )
         )
         return {
-            "order": 1,
             "trajectory": str(signal.trajectory),
             "q_prev": str(signal.textual_value),
             "outcome": {
@@ -1655,41 +1545,23 @@ class RegionalTextGradCritic:
                     outcome.get("clipped_score", signal.terminal_reward)
                 ),
                 "partial_credit": partial_credit,
-                "benchmark_assertions": list(
-                    diagnostics.get("benchmark_assertions") or []
-                ),
-                "execution_diagnostics": {
-                    key: value
-                    for key, value in diagnostics.items()
-                    if key not in {"partial_credit", "benchmark_assertions"}
-                },
             },
         }
 
     @staticmethod
     def _automationbench_version_rollout(
-        version: Dict[str, Any], *, order: int
+        version: Dict[str, Any]
     ) -> Dict[str, Any]:
         diagnostics = dict(version.get("reflection_diagnostics") or {})
-        validate_reflection_diagnostics(diagnostics)
         partial_credit = float(
             diagnostics.get("partial_credit", version.get("clipped_score", 0.0))
         )
         return {
-            "order": int(order),
             "trajectory": str(version.get("response") or ""),
             "q_prev": str(version.get("q_text") or ""),
             "outcome": {
                 "overall_reward": float(version.get("clipped_score", 0.0)),
                 "partial_credit": partial_credit,
-                "benchmark_assertions": list(
-                    diagnostics.get("benchmark_assertions") or []
-                ),
-                "execution_diagnostics": {
-                    key: value
-                    for key, value in diagnostics.items()
-                    if key not in {"partial_credit", "benchmark_assertions"}
-                },
             },
         }
 
@@ -1728,8 +1600,8 @@ class RegionalTextGradCritic:
                 )
             query = str(ordered[-1].get("query") or "")
             rollouts = [
-                self._automationbench_version_rollout(item, order=index)
-                for index, item in enumerate(ordered, start=1)
+                self._automationbench_version_rollout(item)
+                for item in ordered
             ]
             update_kind = "group"
         else:
@@ -1751,13 +1623,6 @@ class RegionalTextGradCritic:
         evidence = {
             "contract": AUTOMATIONBENCH_UNIFIED_EVIDENCE_CONTRACT,
             "update_kind": update_kind,
-            "regional_scope": {
-                "shared_criterion": True,
-                "peer_task_ids": list(
-                    context.get("regional_peer_task_ids")
-                    or [context.get("task_id") or context.get("group_task_id")]
-                ),
-            },
             "query": query,
             "rollouts": rollouts,
         }
@@ -1798,7 +1663,7 @@ class RegionalTextGradCritic:
                 **context,
             ):
                 self.textual_optimizer.step()
-            validate_trajectory_criterion(str(self.criterion.value))
+            validate_automationbench_criterion(str(self.criterion.value))
         except Exception as error:
             self.criterion.set_value(previous)
             self.textual_optimizer.zero_grad()

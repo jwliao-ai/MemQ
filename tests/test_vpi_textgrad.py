@@ -16,8 +16,6 @@ from mrl_tg.service.memory_service import MemoryService
 from mrl_tg import VPIController
 from mrl_tg.critic import (
     TextualValueSignal,
-    cap_trajectory_summary,
-    validate_trajectory_q_text,
 )
 from mrl_tg.prompts import trajectory_direct_td_prompt
 
@@ -136,19 +134,8 @@ class VPITextGradTest(unittest.TestCase):
     @staticmethod
     def _valid_q_text(outcome: str, cause: str) -> str:
         return f"""Q_TEXT:
-TRAJECTORY_SUMMARY:
-The actor attempted the requested configuration. The final state was inspected.
-OUTCOME:
-{outcome}
-EVIDENCE:
-- The completed trajectory contains direct environment observations.
-CAUSE:
-{cause}
-GUIDANCE:
-Verify every requested end-state condition before finishing.
-APPLICABILITY:
-USE_WHEN: Similar stateful system tasks require end-state verification.
-AVOID_WHEN: The task has no persistent environment state."""
+1. RETRIEVAL_KEY: Similar stateful system tasks may use this trajectory to plan and verify a persistent configuration change.
+2. FEW_SHOT_GUIDANCE: The inferred outcome is {outcome}. {cause} Reuse the verified actions, but check every requested end-state condition before finishing."""
 
     def test_direct_td_prompt_includes_query_and_complete_trajectory(self):
         prompt = trajectory_direct_td_prompt(
@@ -566,52 +553,6 @@ AVOID_WHEN: The task has no persistent environment state."""
                 stats["textual_epoch_reevaluation_failed_memory_ids"],
                 ["memory-failed"],
             )
-
-    def test_trajectory_q_schema_only_limits_summary_sentence_count(self):
-        valid = """Q_TEXT:
-TRAJECTORY_SUMMARY:
-The actor configured the target. The final observation showed the new state.
-OUTCOME:
-SUCCESS
-EVIDENCE:
-- Evidence may be arbitrarily detailed.
-CAUSE:
-The causal explanation has no sentence-count restriction. It may continue.
-GUIDANCE:
-Use the verified pattern. Add further detail when needed. Keep going if useful.
-APPLICABILITY:
-USE_WHEN: Similar stateful tasks.
-AVOID_WHEN: Different task semantics."""
-        validate_trajectory_q_text(valid)
-
-        invalid = valid.replace(
-            "The actor configured the target. The final observation showed the new state.",
-            "The actor configured the target. The state changed. Verification passed.",
-        )
-        with self.assertRaisesRegex(ValueError, "no more than two sentences"):
-            validate_trajectory_q_text(invalid)
-
-        invalid_chinese = valid.replace(
-            "The actor configured the target. The final observation showed the new state.",
-            "执行了配置。状态发生变化。验证已经通过。",
-        )
-        with self.assertRaisesRegex(ValueError, "no more than two sentences"):
-            validate_trajectory_q_text(invalid_chinese)
-        normalized = cap_trajectory_summary(invalid_chinese)
-        validate_trajectory_q_text(normalized)
-        self.assertIn("执行了配置。状态发生变化。", normalized)
-        self.assertNotIn("验证已经通过。", normalized)
-        self.assertIn(
-            "GUIDANCE:\nUse the verified pattern. Add further detail when needed. Keep going if useful.",
-            normalized,
-        )
-
-        invalid_empty_guidance = valid.replace(
-            "GUIDANCE:\nUse the verified pattern. Add further detail when needed. Keep going if useful.",
-            "GUIDANCE:\n",
-        )
-        with self.assertRaisesRegex(ValueError, "GUIDANCE must be non-empty"):
-            validate_trajectory_q_text(invalid_empty_guidance)
 
     def test_batch_updates_textgrad_criterion_and_memory_values(self):
         config = SimpleNamespace(

@@ -47,24 +47,24 @@ TEXTUAL_TD_SYSTEM = (
 )
 
 TRAJECTORY_Q_SYSTEM = """
-You are a textual trajectory action-value critic. Given a user query and one
-completed trajectory, predict the terminal reward that the environment evaluator
-will assign. Use only the query, trajectory observations, and supplied regional
-criterion. You do not know the terminal reward, ground truth, evaluator decision,
-or retrieved-memory provenance.
+You are a textual trajectory action-value critic. Turn one completed trajectory
+into a Q_TEXT that helps a future actor both retrieve the experience and use it
+during execution.
 
-The regional criterion is shared by multiple tasks and may contain conditional
-lessons learned from a different workflow. Apply a criterion detail only when
-the current query or trajectory establishes that it is applicable. Ignore stale
-or task-specific details that describe another workflow. In particular, never
-predict failure merely because the trajectory does not use the services,
-entities, identifiers, or actions required by a different task represented in
-the regional criterion. Judge the current query first, then use only compatible
-criterion guidance.
+The first item is the retrieval key: what problem the trajectory serves and
+what role it could play, such as a successful demonstration, a partial approach,
+or a cautionary counterexample.
 
-Return one Q_TEXT packet for the complete trajectory. Explain why the trajectory
-is expected to succeed, fail, or remain uncertain. Do not output numeric
-probabilities, numeric Q values, feature weights, bonuses, or penalties.
+The second item is execution guidance: the trajectory's value, possible
+problems and reflection, and how to use its reasoning as a few-shot example on
+a future attempt.
+
+Use the task-local criterion as learned guidance, not as a checklist to copy.
+Judge the current query and trajectory evidence first. The completed trajectory
+contains actor reasoning, tool calls, and public environment observations, but
+not the terminal reward or post-hoc evaluator feedback. Do not output numeric
+probabilities, Q values, feature weights, bonuses, or penalties. Keep the answer
+compact.
 """.strip()
 
 TRAJECTORY_TD_SYSTEM = """
@@ -133,31 +133,16 @@ UPDATE_INSTRUCTION:
 """.strip()
 
 TRAJECTORY_Q_PACKET_INSTRUCTIONS = """
-Return exactly one textual action-value packet using these headings:
+Return exactly this compact two-item packet:
 
 Q_TEXT:
+1. RETRIEVAL_KEY: In exactly one sentence, state the problem this trajectory
+   addresses and the possible role it can play for a future attempt.
+2. FEW_SHOT_GUIDANCE: Concisely state the trajectory's value, possible problems
+   and reflection, and how a future actor should use, check, adapt, or avoid its
+   reasoning while executing a similar task.
 
-TRAJECTORY_SUMMARY:
-- Summarize the main approach and final observed state in no more than two sentences.
-
-OUTCOME:
-- Write exactly one of: SUCCESS, FAILURE, UNCERTAIN.
-
-EVIDENCE:
-- Give the trajectory evidence supporting the predicted outcome.
-
-CAUSE:
-- Explain the decisive cause of success, failure, or uncertainty.
-
-GUIDANCE:
-- Explain how to reuse a successful approach or repair a likely failure.
-
-APPLICABILITY:
-USE_WHEN: Explain what future queries should retrieve this Q_TEXT.
-AVOID_WHEN: Explain what future queries should not apply it to.
-
-Only TRAJECTORY_SUMMARY has a sentence-count limit. Do not impose a sentence or
-word limit on the other fields.
+Do not reproduce the criterion, narrate every step, or add other headings.
 """.strip()
 
 
@@ -293,43 +278,6 @@ def textual_value_prompt(state: str, action: str, criterion: str) -> str:
 
 def textual_memory_prompt(memory: str, criterion: str) -> str:
     return textual_value_prompt(memory, "Stored memory outcome", criterion)
-
-
-def trajectory_q_prompt(query: str, trajectory: str, criterion: str) -> str:
-    return f"""Regional trajectory-value criterion:
-{criterion}
-
-User query:
-{query}
-
-Completed trajectory (terminal reward and evaluator label are intentionally hidden):
-{trajectory}
-
-{TRAJECTORY_Q_PACKET_INSTRUCTIONS}"""
-
-
-def trajectory_td_prompt(
-    query: str,
-    trajectory: str,
-    q_text: str,
-    reward: float,
-) -> str:
-    outcome = "SUCCESS" if float(reward) > 0 else "FAILURE"
-    return f"""User query:
-{query}
-
-Completed trajectory:
-{trajectory}
-
-Trajectory critic Q_TEXT:
-{q_text}
-
-Observed terminal reward:
-{reward}
-Observed terminal outcome:
-{outcome}
-
-{TRAJECTORY_TD_OUTPUT_INSTRUCTIONS}"""
 
 
 def trajectory_direct_td_prompt(
@@ -476,16 +424,6 @@ rule must be executable from query and trajectory evidence available during the
 reward-blind Q_TEXT forward call."""
 
 
-def textual_td_prompt(current_value: str, reward: float) -> str:
-    return f"""**Current Value Estimate**: {current_value}
-
-**TD Target**: TD Target (terminal state): {reward}
-
-Evaluate the temporal difference error. How accurate is the current value
-estimate compared to the TD target? Provide detailed feedback on whether the
-value is overestimated, underestimated, or accurate."""
-
-
 def textual_rerank_prompt(task: str, memories_json: str, final_k: int, count: int) -> str:
     return f"""You are helping select the most useful memories for solving a task.
 
@@ -493,27 +431,24 @@ def textual_rerank_prompt(task: str, memories_json: str, final_k: int, count: in
 {task}
 
 **Available Memories:**
-Below are {count} candidate memories retrieved by similarity. Each memory has:
-- Index: Position in the list (0-indexed)
-- Similarity: How similar the memory is to the current task
+Below are {count} candidates from the first-stage retriever. Each memory has:
+- Candidate ID: An opaque label used only to return the selection
 - Q_TEXT: Historical trajectory judgement and transferable guidance
-- Partial Credit: Deterministic score earned by the historical trajectory
-- Benchmark Assertions: Historical verifier checks and their pass/fail outcomes
 - Historical Response: The complete answer that produced that Q_TEXT
 
 {memories_json}
 
 **Your Task:**
 Select the TOP {final_k} most useful memories for solving the current task.
-Analyze each Q_TEXT and historical evaluator feedback before its Historical
-Response. Reuse useful decisions, avoid failed assertions and observed mistakes,
-then check whether the Historical Response provides reflection evidence for the
-current task rather than treating it as a candidate answer to copy.
+Analyze each Q_TEXT before its Historical Response. Reuse useful decisions and
+avoid observed mistakes, then check whether the Historical Response provides
+reflection evidence for the current task rather than treating it as a candidate
+answer to copy.
 A failed trajectory can be useful when its failure cause or repair guidance
-matches the current task. Consider semantic similarity, Q_TEXT, and the response.
+matches the current task. Consider Q_TEXT and the response.
 
 **Output Format:**
-Respond with ONLY a JSON array of selected indices (integers), e.g., [0, 3, 5]
+Respond with ONLY a JSON array of selected Candidate IDs, e.g., ["C7A2F10B"]
 Do not include any other text or explanation."""
 
 
@@ -526,9 +461,9 @@ def textual_rerank_score_prompt(task: str, memory_json: str) -> str:
 **Memory Candidate:**
 {memory_json}
 
-Judge semantic relevance and the supplied historical trajectory Q_TEXT,
-especially its cause, guidance, USE_WHEN, and AVOID_WHEN fields. Do not reject
-a memory merely because its historical trajectory predicted failure.
+Judge semantic relevance using both parts of the supplied historical Q_TEXT:
+its RETRIEVAL_KEY and its FEW_SHOT_GUIDANCE. Do not reject a memory merely
+because its historical trajectory failed.
 Do not compare list positions because no other candidate is visible.
 
 Return valid JSON only:

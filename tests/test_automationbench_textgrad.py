@@ -18,32 +18,12 @@ from mrl_tg.prompts import TRAJECTORY_Q_SYSTEM
 from mrl_tg.textgrad_engine import ProviderTextGradEngine
 
 
-INITIAL_CRITERION = """TRAJECTORY_VALUE_CRITERION:
-Judge the public execution trace.
-
-GOAL_COMPLETION:
-Verify requested state changes.
-
-EVIDENCE_SUFFICIENCY:
-Require observable tool evidence.
-
-SUCCESS_CAUSES:
-Credit actions that establish the requested state.
-
-FAILURE_CAUSES:
-Detect omissions and failed calls.
-
-CRITICAL_ASSUMPTIONS:
-Treat guessed identifiers as unresolved.
-
-VERIFICATION_REQUIREMENTS:
-Verify consequential mutations.
-
-EFFICIENCY_AND_RISK:
-Avoid destructive or irrelevant changes.
-
-CREDIT_ASSIGNMENT:
-Learn decisions supported by the available evidence."""
+INITIAL_CRITERION = (
+    "Judge how useful a completed trajectory is for solving the current task. "
+    "Prefer trajectories that reach the requested end state with observable tool "
+    "evidence. Treat omitted requirements and failed calls as risks. Preserve "
+    "reusable guidance about what a future attempt should do, check, adapt, or avoid."
+)
 
 
 class NoCallLLM:
@@ -68,7 +48,7 @@ class CaptureOptimizer:
         self.variable.set_value(
             self.replacement
             or str(self.variable.value).replace(
-                "Detect omissions and failed calls.",
+                "Treat omitted requirements and failed calls as risks.",
                 "Detect omitted requirements, failed calls, and invalid arguments.",
             )
         )
@@ -143,8 +123,8 @@ def test_automationbench_optimizer_prompt_is_minimal_and_conservative():
     constraints = critic.textual_optimizer.constraints
     normalized_system_prompt = " ".join(system_prompt.split())
 
-    assert "persistent shared regional" in normalized_system_prompt
-    assert "preserve the current criterion by default" in normalized_system_prompt
+    assert "persistent task-local" in normalized_system_prompt
+    assert "low learning rate" in normalized_system_prompt
     assert "creatively and critically improve" not in system_prompt
     assert "Glossary of tags" not in system_prompt
     assert "<IMPROVED_VARIABLE>" not in system_prompt
@@ -152,9 +132,11 @@ def test_automationbench_optimizer_prompt_is_minimal_and_conservative():
     assert constraints == []
 
     contract = AUTOMATIONBENCH_UNIFIED_EVIDENCE_CONTRACT
-    assert "character-for-character" in contract
-    assert "current criterion unchanged" in contract
-    assert "each heading exactly once" in contract
+    normalized_contract = " ".join(contract.split())
+    assert "Equal scores may still provide evidence" in contract
+    assert "do not rewrite the criterion as a task checklist" in normalized_contract
+    assert "Return it unchanged" in normalized_contract
+    assert "complete concise criterion as plain text, without headings" in normalized_contract
 
 
 def test_public_diagnostics_ignore_hidden_verifier_payload():
@@ -339,17 +321,16 @@ def test_automationbench_group_uses_latest_task_local_public_window_only():
     )
     assert optimizer.calls == 1
     assert optimizer.evidence["update_kind"] == "group"
-    assert [item["order"] for item in optimizer.evidence["rollouts"]] == [1, 2, 3, 4]
-    assert optimizer.evidence["regional_scope"] == {
-        "shared_criterion": True,
-        "peer_task_ids": ["sales.example", "sales.peer"],
-    }
+    assert [
+        item["trajectory"] for item in optimizer.evidence["rollouts"]
+    ] == ["trajectory-1", "trajectory-2", "trajectory-3", "trajectory-4"]
+    assert "criterion_scope" not in optimizer.evidence
     serialized = json.dumps(optimizer.evidence)
     assert "SECRET MEMORY BODY" not in serialized
     assert "retrieved_memories" not in serialized
 
 
-def test_automationbench_group_exposes_partial_credit_and_assertions_to_tgd():
+def test_automationbench_group_exposes_only_scores_not_diagnostics_to_tgd():
     critic = make_critic()
     optimizer = CaptureOptimizer(critic.criterion)
     critic.textual_optimizer = optimizer
@@ -369,11 +350,41 @@ def test_automationbench_group_exposes_partial_credit_and_assertions_to_tgd():
     )
     first = optimizer.evidence["rollouts"][0]["outcome"]
     assert first["partial_credit"] == 0.25
-    assert first["benchmark_assertions"][0]["type"] == "record_updated"
-    assert "current regional trajectory-value criterion" in optimizer.evidence["contract"]
+    assert first["overall_reward"] == 0.25
+    assert "benchmark_assertions" not in first
+    assert "execution_diagnostics" not in first
+    assert "current task-local criterion" in optimizer.evidence["contract"]
     assert critic.criterion.role_description == (
-        "persistent shared regional trajectory-value criterion"
+        "persistent task-local trajectory-value criterion"
     )
+
+
+def test_automationbench_tgd_prompt_contains_complete_previous_criterion():
+    critic = make_critic()
+    gradient = TextualValueSignal(
+        task_id="sales.example",
+        task="task",
+        state="task",
+        action="trajectory",
+        trajectory="trajectory",
+        terminal_reward=0.5,
+        textual_value="Q_TEXT",
+        step_index=0,
+        total_steps=1,
+    )
+    evidence = critic._automationbench_signal_rollout(gradient)
+    gradient_var = critic.criterion.__class__(
+        json.dumps(evidence),
+        requires_grad=False,
+        role_description="training evidence",
+    )
+    critic.criterion.gradients = {gradient_var}
+    critic.criterion.gradients_context[gradient_var] = None
+
+    prompt = critic.textual_optimizer._update_prompt(critic.criterion)
+
+    assert INITIAL_CRITERION in prompt
+    assert critic.textual_optimizer.use_full_variable is True
 
 
 def test_task_specific_optimizer_output_is_not_hard_blocked():
@@ -382,7 +393,7 @@ def test_task_specific_optimizer_output_is_not_hard_blocked():
     optimizer = CaptureOptimizer(
         critic.criterion,
         replacement=before.replace(
-            "Detect omissions and failed calls.",
+            "Treat omitted requirements and failed calls as risks.",
             "Use partial_credit as the forward decision input.",
         ),
     )
@@ -533,10 +544,10 @@ def test_automationbench_same_region_task_groups_apply_serially():
     assert recorded == [(3, "automationbench_task_group_textgrad")]
 
 
-def test_trajectory_q_prompt_gates_shared_criterion_by_current_query():
-    assert "shared by multiple tasks" in TRAJECTORY_Q_SYSTEM
-    assert "never\npredict failure merely because" in TRAJECTORY_Q_SYSTEM
-    assert "different task represented in" in TRAJECTORY_Q_SYSTEM
+def test_trajectory_q_prompt_serves_retrieval_and_execution_compactly():
+    assert "both retrieve the experience and" in TRAJECTORY_Q_SYSTEM
+    assert "Use the task-local criterion as learned guidance" in TRAJECTORY_Q_SYSTEM
+    assert "not as a checklist to copy" in TRAJECTORY_Q_SYSTEM
 
 
 def test_automationbench_group_change_marks_region_for_epoch_end_q_refresh():

@@ -89,6 +89,13 @@ class VPIController:
     def _q_text_condition(q_text: str) -> str:
         """Extract the reward-blind retrieval scope from a Q_TEXT packet."""
         match = re.search(
+            r"(?ims)^\s*(?:\d+\.\s*)?(?:\*\*)?RETRIEVAL_KEY:(?:\*\*)?\s*(.*?)"
+            r"(?=^\s*(?:\d+\.\s*)?(?:\*\*)?FEW_SHOT_GUIDANCE:(?:\*\*)?|\Z)",
+            str(q_text),
+        )
+        if match:
+            return re.sub(r"\s+", " ", match.group(1)).strip()
+        match = re.search(
             r"(?ims)^\s*(?:\*\*)?CONDITION:(?:\*\*)?\s*(.*?)"
             r"(?=^\s*(?:\*\*)?PRACTICE:(?:\*\*)?|\Z)",
             str(q_text),
@@ -197,6 +204,23 @@ class VPIController:
         self.embedding_provider = embedding_provider
         self.config = config
         self.source_benchmark = source_benchmark
+        if self.source_benchmark == "automationbench":
+            value_mode = str(getattr(config, "value_mode", "")).lower()
+            value_granularity = str(
+                getattr(config, "textual_value_granularity", "")
+            ).lower()
+            if not (
+                value_mode == "textual_dynamic"
+                and value_granularity in {"trajectory", "episode"}
+                and bool(getattr(
+                    config, "automationbench_unified_textgrad_update", False
+                ))
+            ):
+                raise ValueError(
+                    "AutomationBench TextGrad supports only unified textual "
+                    "trajectory-Q critics; numeric, step-level, and legacy TD "
+                    "critic paths have been retired for this benchmark"
+                )
         self.seed = int(seed)
         self.state_dir = Path(state_dir)
         self.state_dir.mkdir(parents=True, exist_ok=True)
@@ -1745,13 +1769,24 @@ class VPIController:
             raise ValueError(
                 "vpi.textual_rerank_mode must be llm_topk or independent_softmax"
             )
+        candidate_ids = [
+            "C" + uuid.uuid5(
+                uuid.NAMESPACE_URL,
+                str(
+                    memory.get("memory_id")
+                    or memory.get("id")
+                    or f"{task_description}:{index}"
+                ),
+            ).hex[:8].upper()
+            for index, memory in enumerate(memories)
+        ]
         memory_info = []
         for index, memory in enumerate(memories):
             metadata = dict(memory.get("metadata") or {})
             content = str(memory.get("content") or metadata.get("full_content") or "")
             if self.source_benchmark == "gdpval_gold":
                 memory_info.append({
-                    "index": index,
+                    "candidate_id": candidate_ids[index],
                     "q_text": (
                         metadata.get("textual_value")
                         or metadata.get("critic_value")
@@ -1773,26 +1808,8 @@ class VPIController:
             if not historical_response and content.strip() != q_text.strip():
                 historical_response = content
             memory_info.append({
-                "index": index,
-                "memory_id": memory.get("memory_id"),
-                "similarity": f"{float(memory.get('similarity', 0.0)):.3f}",
+                "candidate_id": candidate_ids[index],
                 "q_text": q_text,
-                "partial_credit": float(
-                    (metadata.get("reflection_diagnostics") or {}).get(
-                        "partial_credit",
-                        metadata.get(
-                            "actor_memory_partial_credit",
-                            metadata.get("partial_credit_diagnostic", 0.0),
-                        ),
-                    )
-                    or 0.0
-                ),
-                "benchmark_assertions": list(
-                    (metadata.get("reflection_diagnostics") or {}).get(
-                        "benchmark_assertions"
-                    )
-                    or []
-                ),
                 "historical_response": (
                     historical_response or "No historical response available"
                 ),
@@ -1813,7 +1830,7 @@ class VPIController:
         system_prompt = (
             "You are a helpful assistant that selects the most relevant memories "
             "for task solving. Return only the compact JSON array of selected "
-            "integer indices requested by the user. Do not output reasoning, "
+            "Candidate IDs requested by the user. Do not output reasoning, "
             "analysis, markdown, or any other text."
         )
         messages = [
@@ -1854,17 +1871,33 @@ class VPIController:
                 "max_tokens": 64,
             },
         )
-        match = re.search(r"\[(\s*\d+\s*(?:,\s*\d+\s*)*)\]", str(response))
         try:
-            indices = json.loads(match.group(0) if match else str(response).strip())
+            selected_ids = json.loads(str(response).strip())
         except Exception:
-            indices = list(range(final_k))
-        valid = [
-            index for index in indices
-            if isinstance(index, int) and 0 <= index < len(memories)
-        ][:final_k]
-        if not valid:
-            valid = list(range(final_k))
+            selected_ids = []
+        candidate_to_index = {
+            candidate_id: index
+            for index, candidate_id in enumerate(candidate_ids)
+        }
+        valid: List[int] = []
+        for candidate_id in selected_ids if isinstance(selected_ids, list) else []:
+            index = (
+                int(candidate_id)
+                if isinstance(candidate_id, int)
+                and 0 <= int(candidate_id) < len(memories)
+                else candidate_to_index.get(str(candidate_id).upper())
+            )
+            if index is not None and index not in valid:
+                valid.append(index)
+            if len(valid) >= final_k:
+                break
+        if len(valid) < final_k:
+            valid.extend(
+                index
+                for index in range(len(memories))
+                if index not in valid
+            )
+            valid = valid[:final_k]
         return [
             dict(memories[index], reranked=True, textual_reranked=True)
             for index in valid
@@ -1888,15 +1921,20 @@ class VPIController:
             content = str(
                 memory.get("content") or metadata.get("full_content") or ""
             )
+            q_text = str(
+                metadata.get("textual_value")
+                or metadata.get("critic_value")
+                or content
+                or "No Q_TEXT available"
+            )
+            historical_response = str(
+                metadata.get("vpi_actor_response")
+                or metadata.get("vpi_source_trajectory")
+                or ""
+            )
             memory_info = {
-                "memory_id": memory.get("memory_id"),
-                "similarity": float(memory.get("similarity", 0.0)),
-                "textual_value": (
-                    metadata.get("textual_value")
-                    or metadata.get("critic_value")
-                    or "No value estimate available"
-                ),
-                "content": content,
+                "q_text": q_text,
+                "historical_response": historical_response or content,
             }
             prompt = textual_rerank_score_prompt(
                 task_description,

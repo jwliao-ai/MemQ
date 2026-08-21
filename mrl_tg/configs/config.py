@@ -615,11 +615,11 @@ class VPIConfig(BaseModel):
         ),
     )
     automationbench_actor_include_trajectory: bool = Field(
-        default=False,
+        default=True,
         description=(
             "Include the historical source trajectory next to Q_TEXT in the "
-            "AutomationBench actor prompt. The formal TextGrad arms disable this "
-            "to test textual guidance without answer imitation."
+            "AutomationBench actor prompt so Q_TEXT can guide genuine few-shot "
+            "use of the same evidence available to MemRL."
         ),
     )
     automationbench_actor_include_assertions: bool = Field(
@@ -694,10 +694,11 @@ class VPIConfig(BaseModel):
     )
     initial_dimensions: str = Field(
         default=(
-            "Estimate eventual task success using prerequisite correctness, "
-            "certainty of evidence, sufficiency of the reasoning plan, and "
-            "efficiency without irreversible mistakes. Do not reward fluent "
-            "wording or benchmark-specific surface patterns."
+            "Judge how useful a completed trajectory is for solving the current task. "
+            "Prefer trajectories that reach the requested end state with observable "
+            "tool evidence. Treat omitted requirements, failed calls, unsupported "
+            "assumptions, and destructive actions as risks. Preserve reusable guidance "
+            "about what a future attempt should do, check, adapt, or avoid."
         )
     )
 
