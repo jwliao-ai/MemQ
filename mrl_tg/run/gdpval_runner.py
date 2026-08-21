@@ -15,12 +15,12 @@ from typing import Any, Dict, List, Sequence
 
 import numpy as np
 
-from mrl_tg.gdpval import load_tasks
-from mrl_tg.gdpval_actor import GDPvalArtifactActor
-from mrl_tg.gdpval_artifacts import ArtifactInspector
-from mrl_tg.gdpval_grader import GDPvalLocalRubricGrader, grader_prompt_hash
-from mrl_tg.gdpval_firewall import task_tokens
 from mrl_tg import VPIController
+from mrl_tg.gdpval_eval.actor import GDPvalArtifactActor
+from mrl_tg.gdpval_eval.artifacts import ArtifactInspector
+from mrl_tg.gdpval_eval.dataset import load_tasks
+from mrl_tg.gdpval_eval.firewall import task_tokens
+from mrl_tg.gdpval_eval.grader import GDPvalLocalRubricGrader, grader_prompt_hash
 
 logger = logging.getLogger(__name__)
 

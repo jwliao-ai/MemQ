@@ -3,11 +3,11 @@ from pathlib import Path
 
 import pytest
 
-from mrl_tg.gdpval_artifacts import ArtifactInspector
-from mrl_tg.gdpval_grader import (
+from mrl_tg.gdpval_eval.artifacts import ArtifactInspector
+from mrl_tg.gdpval_eval.grader import (
     GDPvalLocalRubricGrader,
-    _validate_grades,
     _compact_inspection,
+    _validate_grades,
     aggregate_local_grades,
     ingest_official_automated_result,
 )

@@ -10,7 +10,6 @@ import zipfile
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, List
 
-
 TEXT_EXTENSIONS = {".txt", ".md", ".py", ".yaml", ".yml", ".json", ".overpassql"}
 IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp"}
 MEDIA_EXTENSIONS = {".mp3", ".wav", ".mp4", ".mov", ".m4a"}

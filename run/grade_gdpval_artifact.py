@@ -7,9 +7,9 @@ import argparse
 import json
 from pathlib import Path
 
-from mrl_tg.gdpval import load_tasks
-from mrl_tg.gdpval_artifacts import ArtifactInspector
-from mrl_tg.gdpval_grader import GDPvalLocalRubricGrader
+from mrl_tg.gdpval_eval.artifacts import ArtifactInspector
+from mrl_tg.gdpval_eval.dataset import load_tasks
+from mrl_tg.gdpval_eval.grader import GDPvalLocalRubricGrader
 from mrl_tg.providers.llm import OpenAILLM
 
 

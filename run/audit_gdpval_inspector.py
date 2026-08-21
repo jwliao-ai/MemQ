@@ -8,8 +8,8 @@ import json
 from collections import Counter
 from pathlib import Path
 
-from mrl_tg.gdpval import load_tasks
-from mrl_tg.gdpval_artifacts import ArtifactInspector
+from mrl_tg.gdpval_eval.artifacts import ArtifactInspector
+from mrl_tg.gdpval_eval.dataset import load_tasks
 
 
 def main() -> None:

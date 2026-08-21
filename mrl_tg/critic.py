@@ -2,49 +2,48 @@
 
 from __future__ import annotations
 
-import json
 import hashlib
+import json
 import logging
 import re
 from collections import defaultdict
-from dataclasses import dataclass
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, Sequence, Tuple
-
-from textgrad import Variable
-from textgrad.autograd import FormattedLLMCall
-from textgrad.optimizer import TGD
 
 from mrl_tg.automationbench_eval.reflection_diagnostics import (
     validate_reflection_diagnostics,
 )
+from mrl_tg.gdpval_eval.firewall import audit_no_rubric_leak, safe_td_feedback
 from mrl_tg.providers.base import BaseLLM
-from mrl_tg.gdpval_firewall import audit_no_rubric_leak, safe_td_feedback
+from textgrad import Variable
+from textgrad.autograd import FormattedLLMCall
+from textgrad.optimizer import TGD
 
 from .audit import VPIAuditLogger
 from .prompts import (
-    GRADIENT_SYSTEM,
-    MEMORY_SCORE_SYSTEM,
-    TRAJECTORY_Q_PACKET_INSTRUCTIONS,
-    TRAJECTORY_Q_SYSTEM,
-    TRAJECTORY_GRADIENT_SYSTEM,
-    TRAJECTORY_TD_OUTPUT_INSTRUCTIONS,
-    TRAJECTORY_TD_SYSTEM,
     GDPVAL_Q_PACKET_INSTRUCTIONS,
     GDPVAL_Q_SYSTEM,
     GDPVAL_TD_SYSTEM,
-    gdpval_td_prompt,
-    VALUE_SYSTEM,
-    gradient_prompt,
-    memory_score_prompt,
+    GRADIENT_SYSTEM,
+    MEMORY_SCORE_SYSTEM,
     TEXTUAL_MEMORY_SYSTEM,
     TEXTUAL_TD_SYSTEM,
     TEXTUAL_VALUE_PACKET_INSTRUCTIONS,
     TEXTUAL_VALUE_SYSTEM,
+    TRAJECTORY_GRADIENT_SYSTEM,
+    TRAJECTORY_Q_PACKET_INSTRUCTIONS,
+    TRAJECTORY_Q_SYSTEM,
+    TRAJECTORY_TD_OUTPUT_INSTRUCTIONS,
+    TRAJECTORY_TD_SYSTEM,
+    VALUE_SYSTEM,
+    gdpval_td_prompt,
+    gradient_prompt,
+    memory_score_prompt,
     textual_memory_prompt,
     textual_value_prompt,
-    trajectory_gradient_prompt,
     trajectory_direct_td_prompt,
+    trajectory_gradient_prompt,
     value_prompt,
 )
 from .textgrad_engine import ProviderTextGradEngine

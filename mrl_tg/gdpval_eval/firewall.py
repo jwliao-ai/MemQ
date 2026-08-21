@@ -8,7 +8,6 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, Iterable, Sequence
 
-
 FORBIDDEN_META_TERMS = (
     "rubric_item_id", "grader requirement", "grader says", "rubric weight",
     "earned_points", "positive_points_available", "local_proxy_score",

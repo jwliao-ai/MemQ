@@ -18,8 +18,8 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 import numpy as np
 from sklearn.preprocessing import normalize
 
+from mrl_tg.gdpval_eval.firewall import audit_no_rubric_leak
 from mrl_tg.providers.base import BaseEmbedder, BaseLLM, LLMError
-from mrl_tg.gdpval_firewall import audit_no_rubric_leak
 
 from .audit import VPIAuditLogger
 from .critic import (

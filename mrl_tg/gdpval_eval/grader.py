@@ -2,17 +2,15 @@
 
 from __future__ import annotations
 
-import hashlib
 import base64
+import hashlib
 import io
 import json
-import mimetypes
 import re
 from pathlib import Path
 from typing import Any, Dict, List, Protocol, Sequence
 
-from .gdpval_artifacts import ArtifactInspector
-
+from .artifacts import ArtifactInspector
 
 LOCAL_GRADER_SYSTEM = """
 You are a strict artifact evaluator for the public GDPval rubrics.

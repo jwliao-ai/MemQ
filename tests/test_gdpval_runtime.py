@@ -5,18 +5,22 @@ from types import SimpleNamespace
 
 from PIL import Image
 
-from mrl_tg.gdpval_actor import (
+from mrl_tg.controller import VPIController
+from mrl_tg.gdpval_eval.actor import (
     ACTOR_SYSTEM,
     GDPvalArtifactActor,
     RoundRobinActorProvider,
     parse_actor_action,
 )
-from mrl_tg.gdpval_artifacts import ArtifactInspector
-from mrl_tg.gdpval_firewall import audit_no_rubric_leak, safe_td_feedback, task_tokens
-from mrl_tg.gdpval_grader import GDPvalLocalRubricGrader
-from mrl_tg.run.gdpval_runner import GDPvalRunner
+from mrl_tg.gdpval_eval.artifacts import ArtifactInspector
+from mrl_tg.gdpval_eval.firewall import (
+    audit_no_rubric_leak,
+    safe_td_feedback,
+    task_tokens,
+)
+from mrl_tg.gdpval_eval.grader import GDPvalLocalRubricGrader
 from mrl_tg.prompts import gdpval_td_prompt
-from mrl_tg.controller import VPIController
+from mrl_tg.run.gdpval_runner import GDPvalRunner
 
 
 def test_actor_parser_supports_json_and_qwen_text_tools():

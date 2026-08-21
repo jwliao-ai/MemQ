@@ -3,33 +3,37 @@ from __future__ import annotations
 
 import argparse
 import faulthandler
+import json
 import logging
 import os
 import sys
-import json
 import urllib.request
 import uuid
 from pathlib import Path
 
-import docker
 import yaml
 from requests.adapters import HTTPAdapter
 
+import docker
 from mrl_tg.configs.config import RLConfig, VPIConfig
-from mrl_tg.gdpval_actor import (
+from mrl_tg.gdpval_eval.actor import (
     DockerArtifactPool,
     DockerOfficeRenderer,
     GDPvalArtifactActor,
     RoundRobinActorProvider,
 )
-from mrl_tg.gdpval_artifacts import ArtifactInspector
-from mrl_tg.gdpval_grader import GDPvalLocalRubricGrader
+from mrl_tg.gdpval_eval.artifacts import ArtifactInspector
+from mrl_tg.gdpval_eval.grader import GDPvalLocalRubricGrader
 from mrl_tg.providers.embedding import OpenAIEmbedder
 from mrl_tg.providers.llm import OpenAILLM
 from mrl_tg.run.gdpval_runner import GDPvalRunner
 from mrl_tg.service.memory_service import MemoryService
-from mrl_tg.service.strategies import BuildStrategy, RetrieveStrategy, StrategyConfiguration, UpdateStrategy
-
+from mrl_tg.service.strategies import (
+    BuildStrategy,
+    RetrieveStrategy,
+    StrategyConfiguration,
+    UpdateStrategy,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 

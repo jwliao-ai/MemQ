@@ -9,7 +9,6 @@ from typing import Any, Dict, Iterable, List
 
 import pandas as pd
 
-
 REQUIRED_COLUMNS = {
     "task_id",
     "sector",

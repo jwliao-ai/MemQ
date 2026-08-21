@@ -2,8 +2,8 @@ import json
 
 import pandas as pd
 
-from mrl_tg.gdpval import validate_dataset, write_routing_manifest
 from mrl_tg.configs.config import VPIConfig
+from mrl_tg.gdpval_eval.dataset import validate_dataset, write_routing_manifest
 from mrl_tg.prompts import (
     GDPVAL_Q_PACKET_INSTRUCTIONS,
     GDPVAL_Q_SYSTEM,
