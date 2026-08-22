@@ -67,25 +67,33 @@ _LEGACY_TRAJECTORY_CRITERION_HEADINGS = (
 AUTOMATIONBENCH_OPTIMIZER_SYSTEM_PROMPT = """
 You continuously update a persistent task-local trajectory-value criterion.
 Learn conservatively from repeated attempts of the same task: compare their
-trajectories, Q_TEXT reasoning, scores, and the complete previous criterion before
-deciding what the criterion has learned. Use a low learning rate: retain stable
-knowledge, avoid reacting to incidental details, and follow the requested
-output format exactly.
+trajectories, Q_TEXT reasoning, scores, and the complete previous criterion
+before deciding what the criterion has learned. Numeric overall reward and
+partial credit are the authoritative training supervision; Q_TEXT and the
+previous criterion are hypotheses, not labels. When they conflict, follow the
+observed score ordering and use the trajectories to explain the behavioral
+difference. Use a low learning rate: retain stable knowledge, avoid reacting to
+incidental details, and follow the requested output format exactly.
 """.strip()
 
 AUTOMATIONBENCH_UNIFIED_EVIDENCE_CONTRACT = """
 Update the current task-local criterion from same-task attempts listed oldest
 to newest. Each attempt provides its public trajectory, reward-blind Q_TEXT,
 overall reward, and partial credit. Compare Q_TEXT judgments and outcomes with
-the complete previous criterion. Scores are training supervision, not forward
-inputs, and retrieved memory bodies are absent.
+the complete previous criterion. Numeric overall reward and partial credit are
+the authoritative training supervision, not forward inputs. Q_TEXT and the
+previous criterion are hypotheses: if either conflicts with observed score
+ordering, follow the scores and use the trajectories only to explain why.
+Retrieved memory bodies are absent.
 
-Use a low learning rate. Learn only clear, causal, reusable signals: why a
-higher-scoring attempt did better, or which prior assumption repeated evidence
-supports or contradicts. Equal scores may still provide evidence, but equality
-alone is not a reason to edit. Preserve stable knowledge and do not rewrite the
-criterion as a task checklist. Completion and partial progress outweigh step
-count.
+For multiple attempts, establish their score ordering before editing. Learn
+only clear, causal, reusable signals: what a higher-scoring attempt did better,
+what a lower-scoring attempt did that higher-scoring attempts avoided, or which
+prior assumption repeated evidence supports or contradicts. Never promote a
+behavior solely because Q_TEXT calls it successful. Equal scores may still
+provide evidence, but equality alone is not a reason to edit. Preserve stable
+knowledge, use a low learning rate, and do not rewrite the criterion as a task
+checklist. Completion and partial progress outweigh step count.
 
 Return the complete concise criterion as plain text, without headings or
 meta-commentary. Return it unchanged when no clear learning signal exists.

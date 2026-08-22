@@ -125,6 +125,9 @@ def test_automationbench_optimizer_prompt_is_minimal_and_conservative():
 
     assert "persistent task-local" in normalized_system_prompt
     assert "low learning rate" in normalized_system_prompt
+    assert "authoritative training supervision" in normalized_system_prompt
+    assert "hypotheses, not labels" in normalized_system_prompt
+    assert "follow the observed score ordering" in normalized_system_prompt
     assert "creatively and critically improve" not in system_prompt
     assert "Glossary of tags" not in system_prompt
     assert "<IMPROVED_VARIABLE>" not in system_prompt
@@ -133,7 +136,11 @@ def test_automationbench_optimizer_prompt_is_minimal_and_conservative():
 
     contract = AUTOMATIONBENCH_UNIFIED_EVIDENCE_CONTRACT
     normalized_contract = " ".join(contract.split())
-    assert "Equal scores may still provide evidence" in contract
+    assert "authoritative training supervision" in normalized_contract
+    assert "follow the scores" in normalized_contract
+    assert "establish their score ordering before editing" in normalized_contract
+    assert "Never promote a behavior solely because Q_TEXT" in normalized_contract
+    assert "Equal scores may still provide evidence" in normalized_contract
     assert "do not rewrite the criterion as a task checklist" in normalized_contract
     assert "Return it unchanged" in normalized_contract
     assert "complete concise criterion as plain text, without headings" in normalized_contract
