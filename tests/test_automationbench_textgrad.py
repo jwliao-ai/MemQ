@@ -14,7 +14,11 @@ from mrl_tg.critic import (
     TextualValueSignal,
 )
 from mrl_tg.controller import VPIController
-from mrl_tg.prompts import TRAJECTORY_Q_SYSTEM
+from mrl_tg.prompts import (
+    TRAJECTORY_Q_PACKET_INSTRUCTIONS,
+    TRAJECTORY_Q_SYSTEM,
+    textual_rerank_prompt,
+)
 from mrl_tg.textgrad_engine import ProviderTextGradEngine
 
 
@@ -172,6 +176,28 @@ def test_trajectory_q_prompt_conservatively_revises_previous_q():
     assert "trajectory remains the factual authority" in normalized
     assert "authoritative training supervision" in normalized
     assert "Do not copy the numeric reward into Q_TEXT" in normalized
+    assert "source query is embedded separately" in normalized
+    assert "most discriminative evidence-supported" in normalized
+    assert "avoid generic framing" in normalized
+
+    packet = " ".join(TRAJECTORY_Q_PACKET_INSTRUCTIONS.split())
+    assert "applicable task or state" in packet
+    assert "versus similar trajectories" in packet
+    assert "source query is already embedded separately" in packet
+
+
+def test_textual_reranker_prefers_discriminative_near_duplicate_key():
+    prompt = textual_rerank_prompt(
+        "Update an employee reorganization",
+        "[]",
+        final_k=1,
+        count=2,
+    )
+    normalized = " ".join(prompt.split())
+
+    assert "same or a near-duplicate task" in normalized
+    assert "evidence-supported causal difference" in normalized
+    assert "Do not rank near-duplicates by task-word overlap alone" in normalized
 
 
 def test_trajectory_q_call_receives_previous_q_and_observed_reward():

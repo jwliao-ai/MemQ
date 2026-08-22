@@ -51,9 +51,13 @@ You are a textual trajectory action-value critic. Turn one completed trajectory
 into a Q_TEXT that helps a future actor both retrieve the experience and use it
 during execution.
 
-The first item is the retrieval key: what problem the trajectory serves and
-what role it could play, such as a successful demonstration, a partial approach,
-or a cautionary counterexample.
+The first item is the retrieval key. The source query is embedded separately,
+so do not restate the full request. Name the applicable task or state, the most
+discriminative evidence-supported success or failure factor that would separate
+this trajectory from similar candidates, and its role as a successful
+demonstration, partial approach, or cautionary counterexample. Prefer the causal
+difference over procedural details and avoid generic framing such as "this
+trajectory demonstrates".
 
 The second item is execution guidance: the trajectory's value, possible
 problems and reflection, and how to use its reasoning as a few-shot example on
@@ -146,8 +150,11 @@ TRAJECTORY_Q_PACKET_INSTRUCTIONS = """
 Return exactly this compact two-item packet:
 
 Q_TEXT:
-1. RETRIEVAL_KEY: In exactly one sentence, state the problem this trajectory
-   addresses and the possible role it can play for a future attempt.
+1. RETRIEVAL_KEY: In exactly one compact sentence, state the applicable task or
+   state, the most discriminative evidence-supported success or failure factor
+   versus similar trajectories, and its role as a successful demonstration,
+   partial approach, or cautionary counterexample. The source query is already
+   embedded separately, so do not repeat the full request or use generic filler.
 2. FEW_SHOT_GUIDANCE: Concisely state the trajectory's value, possible problems
    and reflection, and how a future actor should use, check, adapt, or avoid its
    reasoning while executing a similar task.
@@ -456,6 +463,10 @@ reflection evidence for the current task rather than treating it as a candidate
 answer to copy.
 A failed trajectory can be useful when its failure cause or repair guidance
 matches the current task. Consider Q_TEXT and the response.
+When candidates address the same or a near-duplicate task, prefer the candidate
+whose RETRIEVAL_KEY identifies the most relevant evidence-supported causal
+difference and whose role is most useful now. Do not rank near-duplicates by
+task-word overlap alone.
 
 **Output Format:**
 Respond with ONLY a JSON array of selected Candidate IDs, e.g., ["C7A2F10B"]
@@ -474,6 +485,9 @@ def textual_rerank_score_prompt(task: str, memory_json: str) -> str:
 Judge semantic relevance using both parts of the supplied historical Q_TEXT:
 its RETRIEVAL_KEY and its FEW_SHOT_GUIDANCE. Do not reject a memory merely
 because its historical trajectory failed.
+For near-duplicate tasks, reward a RETRIEVAL_KEY that identifies a relevant
+evidence-supported causal difference and a clear demonstration, partial, or
+counterexample role; do not rely on task-word overlap alone.
 Do not compare list positions because no other candidate is visible.
 
 Return valid JSON only:
