@@ -55,6 +55,30 @@ class CaptureQTextLLM:
         )
 
 
+class CaptureRerankLLM:
+    model = "fake"
+
+    def __init__(self, response="[]"):
+        self.response = response
+        self.prompts = []
+
+    def generate(self, messages, **_kwargs):
+        self.prompts.append(str(messages[-1]["content"]))
+        return self.response
+
+
+class NoOpAuditLogger:
+    @staticmethod
+    def log_prompt(**_kwargs):
+        return None
+
+
+class FixedRouter:
+    @staticmethod
+    def route(_task):
+        return 0
+
+
 class CaptureOptimizer:
     def __init__(self, variable, *, replacement=None):
         self.variable = variable
@@ -192,12 +216,82 @@ def test_textual_reranker_prefers_discriminative_near_duplicate_key():
         "[]",
         final_k=1,
         count=2,
+        include_historical_response=False,
     )
     normalized = " ".join(prompt.split())
 
     assert "same or a near-duplicate task" in normalized
     assert "evidence-supported causal difference" in normalized
     assert "Do not rank near-duplicates by task-word overlap alone" in normalized
+    assert "Historical Response" not in prompt
+
+
+def make_rerank_controller(*, mode, llm):
+    controller = object.__new__(VPIController)
+    controller.source_benchmark = "automationbench"
+    controller.config = SimpleNamespace(
+        textual_rerank_k=1,
+        textual_rerank_mode=mode,
+        textual_rerank_temperature=0.0,
+        textual_rerank_score_workers=1,
+        textual_rerank_softmax_temperature=0.3,
+    )
+    controller.llm_provider = llm
+    controller.audit_logger = NoOpAuditLogger()
+    controller.router = FixedRouter()
+    return controller
+
+
+def rerank_memories():
+    return [
+        {
+            "memory_id": "memory-a",
+            "content": "fallback content a",
+            "similarity": 0.9,
+            "metadata": {
+                "textual_value": "Q_TEXT A",
+                "vpi_actor_response": "SECRET_COMPLETE_TRAJECTORY_A",
+                "vpi_source_trajectory": "SECRET_SOURCE_TRAJECTORY_A",
+            },
+        },
+        {
+            "memory_id": "memory-b",
+            "content": "fallback content b",
+            "similarity": 0.8,
+            "metadata": {
+                "textual_value": "Q_TEXT B",
+                "vpi_actor_response": "SECRET_COMPLETE_TRAJECTORY_B",
+                "vpi_source_trajectory": "SECRET_SOURCE_TRAJECTORY_B",
+            },
+        },
+    ]
+
+
+def test_automationbench_llm_topk_reranker_receives_q_text_only():
+    llm = CaptureRerankLLM()
+    controller = make_rerank_controller(mode="llm_topk", llm=llm)
+
+    controller.rerank_textual_memories("current task", rerank_memories())
+
+    prompt = llm.prompts[-1]
+    assert "Q_TEXT A" in prompt
+    assert "Q_TEXT B" in prompt
+    assert "SECRET_COMPLETE_TRAJECTORY" not in prompt
+    assert "SECRET_SOURCE_TRAJECTORY" not in prompt
+    assert "historical_response" not in prompt
+
+
+def test_automationbench_softmax_reranker_receives_q_text_only():
+    llm = CaptureRerankLLM('{"score": 0.5, "reason": "relevant"}')
+    controller = make_rerank_controller(mode="independent_softmax", llm=llm)
+
+    controller.rerank_textual_memories("current task", rerank_memories())
+
+    assert len(llm.prompts) == 2
+    assert all("Q_TEXT" in prompt for prompt in llm.prompts)
+    assert all("SECRET_COMPLETE_TRAJECTORY" not in prompt for prompt in llm.prompts)
+    assert all("SECRET_SOURCE_TRAJECTORY" not in prompt for prompt in llm.prompts)
+    assert all("historical_response" not in prompt for prompt in llm.prompts)
 
 
 def test_trajectory_q_call_receives_previous_q_and_observed_reward():

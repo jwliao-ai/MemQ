@@ -1806,6 +1806,7 @@ class VPIController:
             ).hex[:8].upper()
             for index, memory in enumerate(memories)
         ]
+        include_historical_response = self.source_benchmark != "automationbench"
         memory_info = []
         for index, memory in enumerate(memories):
             metadata = dict(memory.get("metadata") or {})
@@ -1826,28 +1827,30 @@ class VPIController:
                 or content
                 or "No Q_TEXT available"
             )
-            historical_response = str(
-                metadata.get("vpi_actor_response")
-                or metadata.get("vpi_source_trajectory")
-                or ""
-            )
-            if not historical_response and content.strip() != q_text.strip():
-                historical_response = content
             memory_info.append({
                 "candidate_id": candidate_ids[index],
                 "q_text": q_text,
-                "historical_response": (
-                    historical_response or "No historical response available"
-                ),
             })
+            if include_historical_response:
+                historical_response = str(
+                    metadata.get("vpi_actor_response")
+                    or metadata.get("vpi_source_trajectory")
+                    or ""
+                )
+                if not historical_response and content.strip() != q_text.strip():
+                    historical_response = content
+                memory_info[-1]["historical_response"] = (
+                    historical_response or "No historical response available"
+                )
         prompt = textual_rerank_prompt(
             task_description,
             json.dumps(memory_info, indent=2, ensure_ascii=False),
             final_k,
             len(memories),
+            include_historical_response=include_historical_response,
         )
-        # Keep the complete memory text as requested; warn before approaching
-        # the 262k-token chat context rather than silently truncating it.
+        # Q_TEXT should stay compact; warn rather than silently truncating if a
+        # malformed or unexpectedly long value approaches the chat context.
         if len(prompt) > 500_000:
             logger.warning(
                 "Textual memory rerank prompt is %s characters; no content was truncated",
@@ -1953,15 +1956,18 @@ class VPIController:
                 or content
                 or "No Q_TEXT available"
             )
-            historical_response = str(
-                metadata.get("vpi_actor_response")
-                or metadata.get("vpi_source_trajectory")
-                or ""
-            )
             memory_info = {
                 "q_text": q_text,
-                "historical_response": historical_response or content,
             }
+            if self.source_benchmark != "automationbench":
+                historical_response = str(
+                    metadata.get("vpi_actor_response")
+                    or metadata.get("vpi_source_trajectory")
+                    or ""
+                )
+                memory_info["historical_response"] = (
+                    historical_response or content
+                )
             prompt = textual_rerank_score_prompt(
                 task_description,
                 json.dumps(memory_info, indent=2, ensure_ascii=False),

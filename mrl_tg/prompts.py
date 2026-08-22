@@ -441,7 +441,29 @@ rule must be executable from query and trajectory evidence available during the
 reward-blind Q_TEXT forward call."""
 
 
-def textual_rerank_prompt(task: str, memories_json: str, final_k: int, count: int) -> str:
+def textual_rerank_prompt(
+    task: str,
+    memories_json: str,
+    final_k: int,
+    count: int,
+    *,
+    include_historical_response: bool = True,
+) -> str:
+    historical_field = (
+        "\n- Historical Response: The complete answer that produced that Q_TEXT"
+        if include_historical_response
+        else ""
+    )
+    selection_guidance = (
+        "Analyze each Q_TEXT before its Historical Response. Reuse useful decisions "
+        "and avoid observed mistakes, then check whether the Historical Response "
+        "provides reflection evidence for the current task rather than treating it "
+        "as a candidate answer to copy."
+        if include_historical_response
+        else "Use only each Q_TEXT's RETRIEVAL_KEY and FEW_SHOT_GUIDANCE. Prefer "
+        "memories whose stated role and evidence-supported guidance best match the "
+        "current task."
+    )
     return f"""You are helping select the most useful memories for solving a task.
 
 **Task Description:**
@@ -450,19 +472,15 @@ def textual_rerank_prompt(task: str, memories_json: str, final_k: int, count: in
 **Available Memories:**
 Below are {count} candidates from the first-stage retriever. Each memory has:
 - Candidate ID: An opaque label used only to return the selection
-- Q_TEXT: Historical trajectory judgement and transferable guidance
-- Historical Response: The complete answer that produced that Q_TEXT
+- Q_TEXT: Historical trajectory judgement and transferable guidance{historical_field}
 
 {memories_json}
 
 **Your Task:**
 Select the TOP {final_k} most useful memories for solving the current task.
-Analyze each Q_TEXT before its Historical Response. Reuse useful decisions and
-avoid observed mistakes, then check whether the Historical Response provides
-reflection evidence for the current task rather than treating it as a candidate
-answer to copy.
+{selection_guidance}
 A failed trajectory can be useful when its failure cause or repair guidance
-matches the current task. Consider Q_TEXT and the response.
+matches the current task.
 When candidates address the same or a near-duplicate task, prefer the candidate
 whose RETRIEVAL_KEY identifies the most relevant evidence-supported causal
 difference and whose role is most useful now. Do not rank near-duplicates by
