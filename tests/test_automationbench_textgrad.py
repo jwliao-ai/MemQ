@@ -34,6 +34,23 @@ class NoCallLLM:
         raise AssertionError("unified AutomationBench update must use one TGD step")
 
 
+class CaptureQTextLLM:
+    model = "fake"
+
+    def __init__(self):
+        self.messages = []
+
+    def generate(self, messages, **_kwargs):
+        self.messages = list(messages)
+        return (
+            "Q_TEXT:\n"
+            "1. RETRIEVAL_KEY: Use this account-processing attempt as a partial "
+            "example for similar tasks.\n"
+            "2. FEW_SHOT_GUIDANCE: Preserve verified actions and correct the "
+            "failed mutation before reuse."
+        )
+
+
 class CaptureOptimizer:
     def __init__(self, variable, *, replacement=None):
         self.variable = variable
@@ -153,6 +170,35 @@ def test_trajectory_q_prompt_conservatively_revises_previous_q():
     assert "revise it conservatively" in normalized
     assert "hypothesis, not a label" in normalized
     assert "trajectory remains the factual authority" in normalized
+    assert "authoritative training supervision" in normalized
+    assert "Do not copy the numeric reward into Q_TEXT" in normalized
+
+
+def test_trajectory_q_call_receives_previous_q_and_observed_reward():
+    llm = CaptureQTextLLM()
+    critic = RegionalTextGradCritic(
+        region_id=3,
+        initial_dimensions=INITIAL_CRITERION,
+        llm_provider=llm,
+        engine=ProviderTextGradEngine(llm, max_tokens=256),
+        trajectory_q_mode=True,
+        textual_update_mode="direct_td_batch",
+        textual_feedback_mode="automationbench_public",
+        automationbench_unified_textgrad_update=True,
+    )
+
+    critic.evaluate_trajectory_q_variable(
+        "Process the account",
+        "ASSISTANT: inspect\nTOOL: ok",
+        previous_q_text="Q_TEXT: previous guidance",
+        observed_reward=0.75,
+    )
+
+    user_prompt = str(llm.messages[-1]["content"])
+    assert "Previous Q_TEXT" in user_prompt
+    assert "Q_TEXT: previous guidance" in user_prompt
+    assert "Observed terminal reward" in user_prompt
+    assert "0.75" in user_prompt
 
 
 def test_public_diagnostics_ignore_hidden_verifier_payload():

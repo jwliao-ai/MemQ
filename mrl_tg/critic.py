@@ -78,12 +78,13 @@ incidental details, and follow the requested output format exactly.
 
 AUTOMATIONBENCH_UNIFIED_EVIDENCE_CONTRACT = """
 Update the current task-local criterion from same-task attempts listed oldest
-to newest. Each attempt provides its public trajectory, reward-blind Q_TEXT,
+to newest. Each attempt provides its public trajectory, reward-supervised Q_TEXT,
 overall reward, and partial credit. Compare Q_TEXT judgments and outcomes with
 the complete previous criterion. Numeric overall reward and partial credit are
-the authoritative training supervision, not forward inputs. Q_TEXT and the
-previous criterion are hypotheses: if either conflicts with observed score
-ordering, follow the scores and use the trajectories only to explain why.
+the authoritative training supervision, but raw scores are not actor inputs at
+retrieval or execution time. Q_TEXT and the previous criterion are hypotheses:
+if either conflicts with observed score ordering, follow the scores and use the
+trajectories only to explain why.
 Retrieved memory bodies are absent.
 
 For multiple attempts, establish their score ordering before editing. Learn
@@ -798,13 +799,16 @@ class RegionalTextGradCritic:
                 "Regional trajectory-value criterion:\n{criterion}\n\n"
                 "Previous Q_TEXT (blank for the first estimate):\n"
                 "{previous_q_text}\n\n"
+                "Observed terminal reward (authoritative training supervision; "
+                "blank only when unavailable):\n{observed_reward}\n\n"
                 "User query:\n{query}\n\n"
-                "Completed trajectory (terminal reward and evaluator label are hidden):\n"
+                "Completed trajectory (post-hoc evaluator details are hidden):\n"
                 "{trajectory}\n\n{output_contract}"
             ),
             fields={
                 "criterion": None,
                 "previous_q_text": None,
+                "observed_reward": None,
                 "query": None,
                 "trajectory": None,
                 "output_contract": None,
@@ -1102,6 +1106,7 @@ class RegionalTextGradCritic:
         trajectory: str,
         *,
         previous_q_text: str = "",
+        observed_reward: Optional[float] = None,
         audit_context: Optional[Dict[str, Any]] = None,
     ) -> Variable:
         """Return one textual Q packet for a complete trajectory."""
@@ -1116,7 +1121,14 @@ class RegionalTextGradCritic:
                 str(previous_q_text or "").strip(),
                 requires_grad=False,
                 role_description=(
-                    "previous reward-blind trajectory Q_TEXT; blank on first estimate"
+                    "previous trajectory Q_TEXT; blank on first estimate"
+                ),
+            ),
+            "observed_reward": Variable(
+                "" if observed_reward is None else str(float(observed_reward)),
+                requires_grad=False,
+                role_description=(
+                    "observed terminal reward used as authoritative training supervision"
                 ),
             ),
             "query": Variable(
@@ -1127,7 +1139,7 @@ class RegionalTextGradCritic:
             "trajectory": Variable(
                 trajectory,
                 requires_grad=False,
-                role_description="complete trajectory without evaluator reward",
+                role_description="complete trajectory without post-hoc evaluator details",
             ),
             "output_contract": Variable(
                 output_contract,

@@ -61,10 +61,12 @@ a future attempt.
 
 Use the task-local criterion as learned guidance, not as a checklist to copy.
 Judge the current query and trajectory evidence first. The completed trajectory
-contains actor reasoning, tool calls, and public environment observations, but
-not the terminal reward or post-hoc evaluator feedback. Do not output numeric
-probabilities, Q values, feature weights, bonuses, or penalties. Keep the answer
-compact.
+contains actor reasoning, tool calls, and public environment observations. The
+observed terminal reward is supplied separately as authoritative training
+supervision; use it to calibrate the trajectory's value and diagnose which
+actions helped or hurt. Do not copy the numeric reward into Q_TEXT or expose
+post-hoc evaluator details. Do not output numeric probabilities, Q values,
+feature weights, bonuses, or penalties. Keep the answer compact.
 
 When a previous Q_TEXT is supplied, revise it conservatively instead of
 rewriting it from scratch. Treat the previous Q_TEXT as a hypothesis, not a

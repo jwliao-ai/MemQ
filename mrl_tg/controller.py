@@ -87,7 +87,7 @@ class VPIController:
 
     @staticmethod
     def _q_text_condition(q_text: str) -> str:
-        """Extract the reward-blind retrieval scope from a Q_TEXT packet."""
+        """Extract the actor-facing retrieval scope from a Q_TEXT packet."""
         match = re.search(
             r"(?ims)^\s*(?:\d+\.\s*)?(?:\*\*)?RETRIEVAL_KEY:(?:\*\*)?\s*(.*?)"
             r"(?=^\s*(?:\d+\.\s*)?(?:\*\*)?FEW_SHOT_GUIDANCE:(?:\*\*)?|\Z)",
@@ -1179,7 +1179,7 @@ class VPIController:
         *,
         epoch: int,
     ) -> List[Tuple[Dict[str, Any], List[TextualValueSignal], int]]:
-        """Produce one reward-blind Q_TEXT for each complete trajectory."""
+        """Produce one reward-supervised Q_TEXT for each complete trajectory."""
         jobs = []
         for index, trajectory in enumerate(trajectories):
             task = str(trajectory["task_description"])
@@ -1219,6 +1219,12 @@ class VPIController:
                 or trajectory.get("trajectory")
                 or ""
             )
+            outcome_feedback = trajectory.get("vpi_outcome_feedback")
+            terminal_reward = (
+                float(outcome_feedback.get("raw_score", 0.0))
+                if isinstance(outcome_feedback, dict)
+                else (1.0 if bool(trajectory.get("success")) else 0.0)
+            )
             raw_steps = list(trajectory.get("vpi_steps") or [])
             total_steps = max(1, len(raw_steps))
             jobs.append((
@@ -1228,6 +1234,7 @@ class VPIController:
                 task,
                 completed_trajectory,
                 total_steps,
+                terminal_reward,
             ))
 
         job_by_index = {job[0]: job for job in jobs}
@@ -1239,13 +1246,14 @@ class VPIController:
                     self.critics[region_id].evaluate_trajectory_q_variable,
                     task,
                     completed_trajectory,
+                    observed_reward=terminal_reward,
                     audit_context={
                         "epoch": int(epoch),
                         "batch": self.batch_count + 1,
                         "task_id": trajectory.get("sample_index"),
                         "value_granularity": "trajectory",
                         "total_steps": total_steps,
-                        "reward_visible_to_critic": False,
+                        "reward_visible_to_critic": True,
                         "retrieved_memories_visible_to_critic": False,
                     },
                 ): index
@@ -1256,6 +1264,7 @@ class VPIController:
                     task,
                     completed_trajectory,
                     total_steps,
+                    terminal_reward,
                 ) in jobs
             }
             for future in as_completed(futures):
@@ -1293,13 +1302,16 @@ class VPIController:
             if index not in job_by_index:
                 results.append((trajectory, [], int(trajectory["vpi_region_id"])))
                 continue
-            _, _, region_id, task, completed_trajectory, total_steps = job_by_index[index]
+            (
+                _,
+                _,
+                region_id,
+                task,
+                completed_trajectory,
+                total_steps,
+                terminal_reward,
+            ) = job_by_index[index]
             outcome_feedback = trajectory.get("vpi_outcome_feedback")
-            terminal_reward = (
-                float(outcome_feedback.get("raw_score", 0.0))
-                if isinstance(outcome_feedback, dict)
-                else (1.0 if bool(trajectory.get("success")) else 0.0)
-            )
             packet = packets.get(index)
             if (
                 packet is not None
@@ -1576,7 +1588,7 @@ class VPIController:
         epoch: int,
         embedding: Optional[Sequence[float]] = None,
     ) -> str:
-        """Write the reward-blind trajectory Q_TEXT directly as the memory."""
+        """Write the reward-supervised trajectory Q_TEXT directly as the memory."""
         memory_id = str(trajectory.get("vpi_memory_id") or uuid.uuid4())
         task_description = str(trajectory["task_description"])
         q_text = str(signal.textual_value).strip()
@@ -1710,16 +1722,23 @@ class VPIController:
                         or memory.get("memory")
                         or ""
                     ).strip()
+                    observed_reward_raw = metadata.get("terminal_reward")
+                    observed_reward = (
+                        float(observed_reward_raw)
+                        if observed_reward_raw is not None
+                        else None
+                    )
                     packet = critic.evaluate_trajectory_q_variable(
                         source_query,
                         source_answer,
                         previous_q_text=previous_q_text,
+                        observed_reward=observed_reward,
                         audit_context={
                             "epoch": int(epoch),
                             "task_id": actor_task_id,
                             "memory_id": memory_id,
                             "phase": "frozen_actor_q_text_refresh",
-                            "reward_visible_to_critic": False,
+                            "reward_visible_to_critic": observed_reward is not None,
                             "memory_payload_mutated": False,
                         },
                     )
@@ -3169,12 +3188,20 @@ class VPIController:
                     or payload.get("memory")
                     or ""
                 ).strip()
+                observed_reward_raw = metadata.get("terminal_reward")
+                observed_reward = (
+                    float(observed_reward_raw)
+                    if observed_reward_raw is not None
+                    else None
+                )
                 packet = self.critics[region_id].evaluate_trajectory_q_variable(
                     query,
                     trajectory,
                     previous_q_text=previous_q_text,
+                    observed_reward=observed_reward,
                     audit_context={
                         **audit_context,
+                        "reward_visible_to_critic": observed_reward is not None,
                         "source_critic_version": metadata.get(
                             "vpi_critic_version"
                         ),
