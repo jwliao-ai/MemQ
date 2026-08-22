@@ -460,9 +460,21 @@ def textual_rerank_prompt(
         "provides reflection evidence for the current task rather than treating it "
         "as a candidate answer to copy."
         if include_historical_response
-        else "Use only each Q_TEXT's RETRIEVAL_KEY and FEW_SHOT_GUIDANCE. Prefer "
-        "memories whose stated role and evidence-supported guidance best match the "
-        "current task."
+        else "Use the Q_TEXT's RETRIEVAL_KEY and FEW_SHOT_GUIDANCE together with "
+        "the observed reward and compact raw trajectory evidence. First establish "
+        "task relevance. Among equally or nearly equally relevant candidates, "
+        "observed reward is authoritative supervision for outcome quality: do not "
+        "let a confident Q_TEXT reverse the reward ordering. Use trajectory_begin "
+        "and trajectory_end only to check whether Q_TEXT is grounded in the actual "
+        "attempt. A low-reward trajectory may still be selected as a counterexample "
+        "when its failure guidance directly matches the current task."
+    )
+    compact_fields = (
+        "\n- Observed Reward: The evaluator score for the historical attempt"
+        "\n- Trajectory Begin: The first 100 characters of the historical trajectory"
+        "\n- Trajectory End: The last 200 characters of the historical trajectory"
+        if not include_historical_response
+        else ""
     )
     return f"""You are helping select the most useful memories for solving a task.
 
@@ -472,7 +484,7 @@ def textual_rerank_prompt(
 **Available Memories:**
 Below are {count} candidates from the first-stage retriever. Each memory has:
 - Candidate ID: An opaque label used only to return the selection
-- Q_TEXT: Historical trajectory judgement and transferable guidance{historical_field}
+- Q_TEXT: Historical trajectory judgement and transferable guidance{historical_field}{compact_fields}
 
 {memories_json}
 
@@ -503,6 +515,10 @@ def textual_rerank_score_prompt(task: str, memory_json: str) -> str:
 Judge semantic relevance using both parts of the supplied historical Q_TEXT:
 its RETRIEVAL_KEY and its FEW_SHOT_GUIDANCE. Do not reject a memory merely
 because its historical trajectory failed.
+When observed_reward and compact trajectory edge evidence are supplied, first
+establish task relevance, then treat observed_reward as authoritative outcome
+quality supervision among comparably relevant candidates. Use trajectory_begin
+and trajectory_end only to audit whether Q_TEXT is grounded in the actual attempt.
 For near-duplicate tasks, reward a RETRIEVAL_KEY that identifies a relevant
 evidence-supported causal difference and a clear demonstration, partial, or
 counterexample role; do not rely on task-word overlap alone.

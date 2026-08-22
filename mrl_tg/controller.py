@@ -109,13 +109,47 @@ class VPIController:
         )
         return re.sub(r"\s+", " ", match.group(1)).strip() if match else ""
 
+    @staticmethod
+    def _trajectory_edge_evidence(
+        trajectory: str,
+        *,
+        head_chars: int = 100,
+        tail_chars: int = 200,
+    ) -> tuple[str, str]:
+        """Return compact, non-overlapping raw evidence from a trajectory's edges."""
+        text = str(trajectory or "").strip()
+        if not text:
+            return "", ""
+        head = text[: max(0, int(head_chars))]
+        remaining = text[len(head):]
+        tail = remaining[-max(0, int(tail_chars)):] if remaining else ""
+        return head, tail
+
     @classmethod
-    def _trajectory_retrieval_text(cls, query: str, q_text: str) -> str:
-        """Build the document embedding text; reranking still receives full Q_TEXT."""
-        condition = cls._q_text_condition(q_text)
-        if not condition:
-            return str(query).strip()
-        return f"Historical query:\n{str(query).strip()}\n\nCondition:\n{condition}"
+    def _trajectory_retrieval_text(cls, query: str, trajectory: str) -> str:
+        """Build a stable raw-evidence document embedding without learned Q_TEXT."""
+        head, tail = cls._trajectory_edge_evidence(trajectory)
+        parts = [f"Historical query:\n{str(query).strip()}"]
+        if head:
+            parts.append(f"Trajectory begin (first 100 chars):\n{head}")
+        if tail:
+            parts.append(f"Trajectory end (last 200 chars):\n{tail}")
+        return "\n\n".join(parts)
+
+    @staticmethod
+    def _memory_observed_reward(metadata: Dict[str, Any]) -> Optional[float]:
+        diagnostics = dict(metadata.get("reflection_diagnostics") or {})
+        raw = metadata.get("terminal_reward")
+        if raw is None:
+            raw = diagnostics.get(
+                "partial_credit",
+                metadata.get("partial_credit_diagnostic"),
+            )
+        try:
+            reward = float(raw)
+        except (TypeError, ValueError):
+            return None
+        return reward if math.isfinite(reward) else None
 
     def _remember_raw_query_embedding(self, query: str) -> None:
         """Keep the live query index in query space, distinct from memory vectors."""
@@ -687,7 +721,7 @@ class VPIController:
             vectors = self.embedding_provider.embed([
                 self._trajectory_retrieval_text(
                     str(trajectory["task_description"]),
-                    str(signals[0].textual_value) if signals else "",
+                    str(signals[0].trajectory) if signals else "",
                 )
                 for trajectory, signals, _ in evaluated
             ])
@@ -1593,7 +1627,7 @@ class VPIController:
         task_description = str(trajectory["task_description"])
         q_text = str(signal.textual_value).strip()
         retrieval_embedding_text = self._trajectory_retrieval_text(
-            task_description, q_text
+            task_description, str(signal.trajectory)
         )
         if embedding is None:
             embedding = self.embedding_provider.embed_single(retrieval_embedding_text)
@@ -1831,6 +1865,20 @@ class VPIController:
                 "candidate_id": candidate_ids[index],
                 "q_text": q_text,
             })
+            if self.source_benchmark == "automationbench":
+                source_trajectory = str(
+                    metadata.get("vpi_actor_response")
+                    or metadata.get("vpi_source_trajectory")
+                    or ""
+                )
+                trajectory_begin, trajectory_end = self._trajectory_edge_evidence(
+                    source_trajectory
+                )
+                memory_info[-1].update({
+                    "observed_reward": self._memory_observed_reward(metadata),
+                    "trajectory_begin": trajectory_begin,
+                    "trajectory_end": trajectory_end,
+                })
             if include_historical_response:
                 historical_response = str(
                     metadata.get("vpi_actor_response")
@@ -1959,6 +2007,20 @@ class VPIController:
             memory_info = {
                 "q_text": q_text,
             }
+            if self.source_benchmark == "automationbench":
+                source_trajectory = str(
+                    metadata.get("vpi_actor_response")
+                    or metadata.get("vpi_source_trajectory")
+                    or ""
+                )
+                trajectory_begin, trajectory_end = self._trajectory_edge_evidence(
+                    source_trajectory
+                )
+                memory_info.update({
+                    "observed_reward": self._memory_observed_reward(metadata),
+                    "trajectory_begin": trajectory_begin,
+                    "trajectory_end": trajectory_end,
+                })
             if self.source_benchmark != "automationbench":
                 historical_response = str(
                     metadata.get("vpi_actor_response")
@@ -3224,7 +3286,7 @@ class VPIController:
                 metadata["value_format"] = "trajectory_q_text"
                 metadata["vpi_retrieval_condition"] = self._q_text_condition(q_text)
                 metadata["vpi_retrieval_embedding_text"] = (
-                    self._trajectory_retrieval_text(query, q_text)
+                    self._trajectory_retrieval_text(query, trajectory)
                 )
                 metadata["vpi_reevaluation_count"] = int(
                     metadata.get("vpi_reevaluation_count", 0)

@@ -224,6 +224,10 @@ def test_textual_reranker_prefers_discriminative_near_duplicate_key():
     assert "evidence-supported causal difference" in normalized
     assert "Do not rank near-duplicates by task-word overlap alone" in normalized
     assert "Historical Response" not in prompt
+    assert "Observed Reward" in prompt
+    assert "first 100 characters" in prompt
+    assert "last 200 characters" in prompt
+    assert "observed reward is authoritative supervision" in normalized
 
 
 def make_rerank_controller(*, mode, llm):
@@ -243,6 +247,12 @@ def make_rerank_controller(*, mode, llm):
 
 
 def rerank_memories():
+    trajectory_a = (
+        "BEGIN_A" + "a" * 120 + "MIDDLE_SECRET_A" + "m" * 260 + "z" * 210 + "END_A"
+    )
+    trajectory_b = (
+        "BEGIN_B" + "b" * 120 + "MIDDLE_SECRET_B" + "n" * 260 + "y" * 210 + "END_B"
+    )
     return [
         {
             "memory_id": "memory-a",
@@ -250,8 +260,8 @@ def rerank_memories():
             "similarity": 0.9,
             "metadata": {
                 "textual_value": "Q_TEXT A",
-                "vpi_actor_response": "SECRET_COMPLETE_TRAJECTORY_A",
-                "vpi_source_trajectory": "SECRET_SOURCE_TRAJECTORY_A",
+                "terminal_reward": 0.9,
+                "vpi_actor_response": trajectory_a,
             },
         },
         {
@@ -260,14 +270,14 @@ def rerank_memories():
             "similarity": 0.8,
             "metadata": {
                 "textual_value": "Q_TEXT B",
-                "vpi_actor_response": "SECRET_COMPLETE_TRAJECTORY_B",
-                "vpi_source_trajectory": "SECRET_SOURCE_TRAJECTORY_B",
+                "terminal_reward": 0.1,
+                "vpi_actor_response": trajectory_b,
             },
         },
     ]
 
 
-def test_automationbench_llm_topk_reranker_receives_q_text_only():
+def test_automationbench_llm_topk_reranker_receives_compact_scored_evidence():
     llm = CaptureRerankLLM()
     controller = make_rerank_controller(mode="llm_topk", llm=llm)
 
@@ -276,12 +286,17 @@ def test_automationbench_llm_topk_reranker_receives_q_text_only():
     prompt = llm.prompts[-1]
     assert "Q_TEXT A" in prompt
     assert "Q_TEXT B" in prompt
-    assert "SECRET_COMPLETE_TRAJECTORY" not in prompt
-    assert "SECRET_SOURCE_TRAJECTORY" not in prompt
+    assert '"observed_reward": 0.9' in prompt
+    assert '"observed_reward": 0.1' in prompt
+    assert "BEGIN_A" in prompt
+    assert "BEGIN_B" in prompt
+    assert "END_A" in prompt
+    assert "END_B" in prompt
+    assert "MIDDLE_SECRET" not in prompt
     assert "historical_response" not in prompt
 
 
-def test_automationbench_softmax_reranker_receives_q_text_only():
+def test_automationbench_softmax_reranker_receives_compact_scored_evidence():
     llm = CaptureRerankLLM('{"score": 0.5, "reason": "relevant"}')
     controller = make_rerank_controller(mode="independent_softmax", llm=llm)
 
@@ -289,9 +304,27 @@ def test_automationbench_softmax_reranker_receives_q_text_only():
 
     assert len(llm.prompts) == 2
     assert all("Q_TEXT" in prompt for prompt in llm.prompts)
-    assert all("SECRET_COMPLETE_TRAJECTORY" not in prompt for prompt in llm.prompts)
-    assert all("SECRET_SOURCE_TRAJECTORY" not in prompt for prompt in llm.prompts)
+    assert any('"observed_reward": 0.9' in prompt for prompt in llm.prompts)
+    assert any('"observed_reward": 0.1' in prompt for prompt in llm.prompts)
+    assert all("MIDDLE_SECRET" not in prompt for prompt in llm.prompts)
     assert all("historical_response" not in prompt for prompt in llm.prompts)
+
+
+def test_trajectory_embedding_uses_raw_query_and_trajectory_edges_not_q_key():
+    trajectory = "BEGIN" + "a" * 120 + "MIDDLE_SHOULD_NOT_APPEAR" + "m" * 260 + "z" * 210 + "END"
+
+    embedding_text = VPIController._trajectory_retrieval_text(
+        "Process the historical account",
+        trajectory,
+    )
+
+    assert "Process the historical account" in embedding_text
+    assert "Trajectory begin (first 100 chars)" in embedding_text
+    assert "Trajectory end (last 200 chars)" in embedding_text
+    assert "BEGIN" in embedding_text
+    assert "END" in embedding_text
+    assert "MIDDLE_SHOULD_NOT_APPEAR" not in embedding_text
+    assert "RETRIEVAL_KEY" not in embedding_text
 
 
 def test_trajectory_q_call_receives_previous_q_and_observed_reward():
@@ -808,5 +841,7 @@ def test_automationbench_textgrad_memory_q_text_is_refreshable():
     metadata = controller.memory_service._store.payload["metadata"]
     assert metadata["textual_guidance"].startswith("Q_TEXT:")
     assert metadata["vpi_critic_version"] == 2
-    assert "account mutation" in metadata["vpi_retrieval_embedding_text"]
+    assert "Process the account" in metadata["vpi_retrieval_embedding_text"]
+    assert "ASSISTANT: inspect" in metadata["vpi_retrieval_embedding_text"]
+    assert "account mutation" not in metadata["vpi_retrieval_embedding_text"]
     assert controller.memory_service._store.added[0][0] == "m1"
