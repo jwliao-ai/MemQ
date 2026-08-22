@@ -796,12 +796,15 @@ class RegionalTextGradCritic:
             engine=engine,
             format_string=(
                 "Regional trajectory-value criterion:\n{criterion}\n\n"
+                "Previous Q_TEXT (blank for the first estimate):\n"
+                "{previous_q_text}\n\n"
                 "User query:\n{query}\n\n"
                 "Completed trajectory (terminal reward and evaluator label are hidden):\n"
                 "{trajectory}\n\n{output_contract}"
             ),
             fields={
                 "criterion": None,
+                "previous_q_text": None,
                 "query": None,
                 "trajectory": None,
                 "output_contract": None,
@@ -1098,6 +1101,7 @@ class RegionalTextGradCritic:
         query: str,
         trajectory: str,
         *,
+        previous_q_text: str = "",
         audit_context: Optional[Dict[str, Any]] = None,
     ) -> Variable:
         """Return one textual Q packet for a complete trajectory."""
@@ -1108,6 +1112,13 @@ class RegionalTextGradCritic:
         )
         inputs = {
             "criterion": self.criterion,
+            "previous_q_text": Variable(
+                str(previous_q_text or "").strip(),
+                requires_grad=False,
+                role_description=(
+                    "previous reward-blind trajectory Q_TEXT; blank on first estimate"
+                ),
+            ),
             "query": Variable(
                 query,
                 requires_grad=False,

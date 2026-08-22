@@ -146,6 +146,15 @@ def test_automationbench_optimizer_prompt_is_minimal_and_conservative():
     assert "complete concise criterion as plain text, without headings" in normalized_contract
 
 
+def test_trajectory_q_prompt_conservatively_revises_previous_q():
+    normalized = " ".join(TRAJECTORY_Q_SYSTEM.split())
+
+    assert "previous Q_TEXT" in normalized
+    assert "revise it conservatively" in normalized
+    assert "hypothesis, not a label" in normalized
+    assert "trajectory remains the factual authority" in normalized
+
+
 def test_public_diagnostics_ignore_hidden_verifier_payload():
     output = {
         "reward": 0.25,

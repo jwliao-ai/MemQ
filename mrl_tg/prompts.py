@@ -65,6 +65,14 @@ contains actor reasoning, tool calls, and public environment observations, but
 not the terminal reward or post-hoc evaluator feedback. Do not output numeric
 probabilities, Q values, feature weights, bonuses, or penalties. Keep the answer
 compact.
+
+When a previous Q_TEXT is supplied, revise it conservatively instead of
+rewriting it from scratch. Treat the previous Q_TEXT as a hypothesis, not a
+label: preserve correct and still-useful guidance, and change or remove only
+claims contradicted by the completed trajectory or the current criterion. The
+trajectory remains the factual authority and the current criterion remains the
+latest learned judgment. When no previous Q_TEXT is supplied, create the first
+Q_TEXT directly from the query, trajectory, and criterion.
 """.strip()
 
 TRAJECTORY_TD_SYSTEM = """

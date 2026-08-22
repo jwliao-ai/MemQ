@@ -1704,9 +1704,16 @@ class VPIController:
                     owner = True
             if owner:
                 try:
+                    previous_q_text = str(
+                        metadata.get("full_content")
+                        or metadata.get("textual_value")
+                        or memory.get("memory")
+                        or ""
+                    ).strip()
                     packet = critic.evaluate_trajectory_q_variable(
                         source_query,
                         source_answer,
+                        previous_q_text=previous_q_text,
                         audit_context={
                             "epoch": int(epoch),
                             "task_id": actor_task_id,
@@ -3156,9 +3163,16 @@ class VPIController:
                     raise ValueError(
                         "trajectory Q memory is missing its source query or trajectory"
                     )
+                previous_q_text = str(
+                    metadata.get("full_content")
+                    or metadata.get("textual_value")
+                    or payload.get("memory")
+                    or ""
+                ).strip()
                 packet = self.critics[region_id].evaluate_trajectory_q_variable(
                     query,
                     trajectory,
+                    previous_q_text=previous_q_text,
                     audit_context={
                         **audit_context,
                         "source_critic_version": metadata.get(

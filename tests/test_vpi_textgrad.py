@@ -318,6 +318,10 @@ class VPITextGradTest(unittest.TestCase):
                 "configure a service for alice",
                 "root configured it, but alice could not use it",
             ))
+            self.assertEqual(
+                evaluate_mock.call_args.kwargs["previous_q_text"],
+                old_q,
+            )
             refreshed = service._store.get(memory_id)
             self.assertEqual(refreshed["memory"], new_q)
             self.assertEqual(refreshed["metadata"]["full_content"], new_q)
