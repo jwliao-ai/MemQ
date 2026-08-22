@@ -1,14 +1,16 @@
-"""TensorBoard SummaryWriter initialization helpers.
+"""Metric-writer initialization shared by experiment runners.
 
-Centralizes the logic for creating / resuming TensorBoard log directories
-so that all runners share the same behavior.
+SwanLab is the default backend for new experiments.  The adapter keeps the
+small ``SummaryWriter`` surface already used by the runners so metric tracking
+does not change experiment logic.
 """
 
 from __future__ import annotations
 
 import logging
+import inspect
+import numbers
 import shutil
-import time
 from pathlib import Path
 from typing import Any, Optional
 
@@ -39,6 +41,7 @@ class _SwanLabWriter:
     def __init__(self, run: Any, destination: Path) -> None:
         self.run = run
         self.destination = destination
+        self._closed = False
 
     def add_scalar(self, name: str, value: Any, step: int) -> None:
         self.add_scalars({name: value}, step)
@@ -47,7 +50,7 @@ class _SwanLabWriter:
         payload = {
             str(name): float(value)
             for name, value in values.items()
-            if isinstance(value, (int, float))
+            if isinstance(value, numbers.Real)
         }
         if not payload:
             return
@@ -57,10 +60,50 @@ class _SwanLabWriter:
             logger.warning("SwanLab metric logging failed", exc_info=True)
 
     def close(self) -> None:
+        if self._closed:
+            return
+        self._closed = True
         try:
             self.run.finish()
         except Exception:
             logger.warning("SwanLab finish failed", exc_info=True)
+
+
+def sanitize_metric_config(config: Any) -> dict[str, Any]:
+    """Return a JSON-compatible config with credential fields redacted."""
+
+    if hasattr(config, "model_dump"):
+        payload = config.model_dump(mode="json")
+    elif isinstance(config, dict):
+        payload = dict(config)
+    else:
+        payload = {"config": str(config)}
+
+    def scrub(value: Any) -> Any:
+        if isinstance(value, dict):
+            return {
+                str(key): (
+                    "***REDACTED***"
+                    if any(
+                        token in str(key).lower()
+                        for token in (
+                            "api_key",
+                            "secret",
+                            "password",
+                            "access_token",
+                            "refresh_token",
+                            "auth_token",
+                        )
+                    )
+                    else scrub(child)
+                )
+                for key, child in value.items()
+            }
+        if isinstance(value, (list, tuple)):
+            return [scrub(child) for child in value]
+        return value
+
+    return scrub(payload)
 
 
 def init_tb_writer(
@@ -122,11 +165,13 @@ def init_metric_writer(
     backend: str,
     experiment_name: str,
     config: dict[str, Any],
-    swanlab_project: str = "AutomationBench-Memory",
+    swanlab_project: str = "MRL-TextGrad",
     swanlab_workspace: Optional[str] = None,
     swanlab_mode: str = "online",
     swanlab_run_id: Optional[str] = None,
     swanlab_resume: str = "never",
+    tb_log_dir: Optional[str] = None,
+    tb_overwrite: bool = True,
 ) -> tuple[Any, Path, str]:
     """Initialize the requested metric backend without changing experiment logic."""
 
@@ -134,21 +179,31 @@ def init_metric_writer(
     if normalized in {"disabled", "none", "off"}:
         return _NoOpWriter(), default_dir, "disabled"
     if normalized != "swanlab":
-        writer, destination = init_tb_writer(default_dir)
+        writer, destination = init_tb_writer(
+            default_dir,
+            tb_log_dir=tb_log_dir,
+            tb_overwrite=tb_overwrite,
+        )
         return writer, destination, "tensorboard"
 
     import swanlab
 
     destination = default_dir / "swanlab"
     destination.mkdir(parents=True, exist_ok=True)
+    init_parameters = inspect.signature(swanlab.init).parameters
+    experiment_name_key = (
+        "experiment_name" if "experiment_name" in init_parameters else "name"
+    )
+    log_dir_key = "logdir" if "logdir" in init_parameters else "log_dir"
     init_kwargs: dict[str, Any] = {
         "project": swanlab_project,
-        "workspace": swanlab_workspace,
-        "name": experiment_name,
         "config": config,
-        "log_dir": str(destination),
         "mode": swanlab_mode,
+        experiment_name_key: experiment_name,
+        log_dir_key: str(destination),
     }
+    if swanlab_workspace:
+        init_kwargs["workspace"] = swanlab_workspace
     if swanlab_run_id:
         init_kwargs["id"] = swanlab_run_id
         init_kwargs["resume"] = swanlab_resume

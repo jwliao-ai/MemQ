@@ -38,6 +38,7 @@ dependencies = [
     "tenacity>=8.0.0",
     "diskcache>=5.6.0",
     "httpx>=0.24.0",
+    "swanlab>=0.9.4",
     "textgrad==0.1.8",
     # Benchmark-specific dependencies are installed via `requirements.txt`
     # (see `requirements/benchmarks.txt`) to keep the core package lightweight.

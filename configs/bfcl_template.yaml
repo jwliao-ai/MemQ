@@ -57,6 +57,12 @@ experiment:
   save_memories: true
   enable_logging: true
   log_level: INFO
+  logger: swanlab
+  swanlab_project: BFCL-Memory
+  swanlab_workspace: null
+  swanlab_mode: online
+  swanlab_run_id: null
+  swanlab_resume: never
 
 rl_config:
   epsilon: 0.1

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import logging
 import os
 import sys
@@ -24,6 +25,7 @@ from mrl_tg.service.strategies import (
     UpdateStrategy,
 )
 from mrl_tg.run.bfcl_rl_runner import BFCLRunner
+from mrl_tg.run.tb_utils import sanitize_metric_config
 from mrl_tg.trace.llb_jsonl import apply_trace_env_from_experiment_config
 
 
@@ -150,8 +152,9 @@ def main() -> None:
         # rl_config
         enable_value_driven = config.experiment.enable_value_driven
         rl_config = config.rl_config
+        metric_config = sanitize_metric_config(config)
 
-        logger.info("Config:\n%s", config.model_dump_json(indent=2))
+        logger.info("Config:\n%s", json.dumps(metric_config, indent=2))
 
         # Probe embedding dimension from the provider
         probe_vec = embedding_provider.embed_single("dimension probe")
@@ -250,6 +253,13 @@ def main() -> None:
             valid_interval=config.experiment.valid_interval,
             val_before_train=config.experiment.val_before_train,
             valid_file=config.experiment.valid_file,
+            metric_backend=str(config.experiment.logger),
+            metric_config=metric_config,
+            swanlab_project=str(config.experiment.swanlab_project),
+            swanlab_workspace=config.experiment.swanlab_workspace,
+            swanlab_mode=str(config.experiment.swanlab_mode),
+            swanlab_run_id=config.experiment.swanlab_run_id,
+            swanlab_resume=str(config.experiment.swanlab_resume),
             output_dir=str(PROJECT_ROOT / config.experiment.output_dir) if config.experiment.output_dir else None,
             resume_checkpoint_dir=resume_checkpoint_dir,
             strip_success_trajectory=getattr(config.experiment, "strip_success_trajectory", False),

@@ -351,10 +351,10 @@ class ExperimentConfig(BaseModel):
     enable_logging: bool = Field(default=True, description="Enable detailed logging")
     log_level: str = Field(default="INFO", description="Logging level")
     logger: str = Field(
-        default="tensorboard",
+        default="swanlab",
         description="Metric backend: tensorboard, swanlab, or disabled.",
     )
-    swanlab_project: str = Field(default="AutomationBench-Memory")
+    swanlab_project: str = Field(default="MRL-TextGrad")
     swanlab_workspace: Optional[str] = Field(default=None)
     swanlab_mode: str = Field(default="online")
     swanlab_run_id: Optional[str] = Field(default=None)

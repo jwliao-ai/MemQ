@@ -21,6 +21,7 @@ from typing import Any, Dict, List, Optional, Set
 from tqdm import tqdm
 
 from mrl_tg.run.base_runner import BaseRunner
+from mrl_tg.run.tb_utils import init_metric_writer
 from mrl_tg.service.memory_service import MemoryService
 from mrl_tg.bfcl_eval.data_loader import (
     load_bfcl_multi_turn_dataset,
@@ -36,11 +37,6 @@ from .selfrag_utils import (
     plan_self_rag_retrieval,
     rerank_self_rag_memories,
 )
-
-try:
-    from torch.utils.tensorboard import SummaryWriter
-except ImportError:
-    SummaryWriter = None
 
 logger = logging.getLogger(__name__)
 
@@ -86,6 +82,13 @@ class BFCLRunner(BaseRunner):
         valid_interval: int = 1,
         val_before_train: bool = True,
         valid_file: Optional[str] = None,
+        metric_backend: str = "swanlab",
+        metric_config: Optional[Dict[str, Any]] = None,
+        swanlab_project: str = "BFCL-Memory",
+        swanlab_workspace: Optional[str] = None,
+        swanlab_mode: str = "online",
+        swanlab_run_id: Optional[str] = None,
+        swanlab_resume: str = "never",
         tb_log_dir: Optional[str] = None,
         tb_overwrite: bool = True,
         output_dir: Optional[str] = None,
@@ -189,17 +192,30 @@ class BFCLRunner(BaseRunner):
         logger.info(f"valid_interval={valid_interval}, val_before_train={val_before_train}")
         logger.info(f"NOTE: BFCL FC handler does NOT set max_tokens (API default)")
 
-        # TensorBoard
-        from .tb_utils import init_tb_writer
-
-        _default_tb = self.root / "logs" / "bfcl_memrl" / f"{exp_name}_{ts}"
-        self.writer, _ = init_tb_writer(
-            default_dir=_default_tb,
+        # Unified metric tracking (SwanLab by default, TensorBoard optional).
+        _default_metrics = self.ck_dir / "metrics"
+        (
+            self.writer,
+            self.logger_destination,
+            self.metric_backend,
+        ) = init_metric_writer(
+            _default_metrics,
+            backend=metric_backend,
+            experiment_name=exp_name,
+            config=metric_config or {},
+            swanlab_project=swanlab_project,
+            swanlab_workspace=swanlab_workspace,
+            swanlab_mode=swanlab_mode,
+            swanlab_run_id=swanlab_run_id,
+            swanlab_resume=swanlab_resume,
             tb_log_dir=tb_log_dir,
             tb_overwrite=tb_overwrite,
         )
-        if self.writer.__class__.__name__ == "_NoOpWriter":
-            self.writer = None  # BFCL runner guards on `self.writer is not None`
+        logger.info(
+            "Metric backend=%s destination=%s",
+            self.metric_backend,
+            self.logger_destination,
+        )
 
         # mem2skill
         if mem2skill_config is not None:

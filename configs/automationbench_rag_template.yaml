@@ -51,7 +51,12 @@ experiment:
   normalize_q: false
   strip_success_trajectory: false
   output_dir: results/automationbench/rag_seed42
-  logger: tensorboard
+  logger: swanlab
+  swanlab_project: AutomationBench-Memory
+  swanlab_workspace: null
+  swanlab_mode: online
+  swanlab_run_id: null
+  swanlab_resume: never
 
 rl_config:
   epsilon: 0.0
