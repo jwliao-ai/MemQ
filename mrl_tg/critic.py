@@ -72,11 +72,8 @@ before deciding what the criterion has learned. Numeric overall reward and
 partial credit are the authoritative training supervision; Q_TEXT and the
 previous criterion are hypotheses, not labels. When they conflict, follow the
 observed score ordering and use the trajectories to explain the behavioral
-difference. An overall reward of 1.0 is authoritative evidence of exact terminal
-success and is the strongest positive learning signal. Partial credit describes
-useful progress but does not establish exact success. Use a low learning rate:
-retain stable knowledge, avoid reacting to incidental details, and follow the
-requested output format exactly.
+difference. Use a low learning rate: retain stable knowledge, avoid reacting to
+incidental details, and follow the requested output format exactly.
 """.strip()
 
 AUTOMATIONBENCH_UNIFIED_EVIDENCE_CONTRACT = """
@@ -90,11 +87,6 @@ if either conflicts with observed score ordering, follow the scores and use the
 trajectories only to explain why.
 Retrieved memory bodies are absent.
 
-An overall reward of 1.0 indicates exact terminal success; every lower reward
-is non-exact. Prioritize clear, reusable differences between exact-success and
-non-exact attempts. Use partial credit to compare non-exact attempts and locate
-useful progress, but never treat high partial credit alone as exact success.
-
 For multiple attempts, establish their score ordering before editing. Learn
 only clear, causal, reusable signals: what a higher-scoring attempt did better,
 what a lower-scoring attempt did that higher-scoring attempts avoided, or which
@@ -102,7 +94,7 @@ prior assumption repeated evidence supports or contradicts. Never promote a
 behavior solely because Q_TEXT calls it successful. Equal scores may still
 provide evidence, but equality alone is not a reason to edit. Preserve stable
 knowledge, use a low learning rate, and do not rewrite the criterion as a task
-checklist.
+checklist. Completion and partial progress outweigh step count.
 
 Return the complete concise criterion as plain text, without headings or
 meta-commentary. Return it unchanged when no clear learning signal exists.

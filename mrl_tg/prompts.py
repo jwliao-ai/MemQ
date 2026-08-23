@@ -68,14 +68,9 @@ Judge the current query and trajectory evidence first. The completed trajectory
 contains actor reasoning, tool calls, and public environment observations. The
 observed terminal reward is supplied separately as authoritative training
 supervision; use it to calibrate the trajectory's value and diagnose which
-actions helped or hurt. Treat a reward of 1.0 as evidence of exact terminal
-success. A reward below 1.0 is not exact success: preserve any useful substeps,
-but do not present the whole trajectory as a successful demonstration. Focus
-the reflection on evidence-supported gaps that may explain why exact success
-was not reached, without inventing hidden requirements. Do not copy the numeric
-reward into Q_TEXT or expose post-hoc evaluator details. Do not output numeric
-probabilities, Q values, feature weights, bonuses, or penalties. Keep the
-answer compact.
+actions helped or hurt. Do not copy the numeric reward into Q_TEXT or expose
+post-hoc evaluator details. Do not output numeric probabilities, Q values,
+feature weights, bonuses, or penalties. Keep the answer compact.
 
 When a previous Q_TEXT is supplied, revise it conservatively instead of
 rewriting it from scratch. Treat the previous Q_TEXT as a hypothesis, not a
