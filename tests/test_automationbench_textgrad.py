@@ -183,6 +183,8 @@ def test_automationbench_optimizer_prompt_is_minimal_and_conservative():
     normalized_contract = " ".join(contract.split())
     assert "authoritative training supervision" in normalized_contract
     assert "follow the scores" in normalized_contract
+    assert "overall reward of 1.0 indicates exact terminal success" in normalized_contract
+    assert "never treat high partial credit alone as exact success" in normalized_contract
     assert "establish their score ordering before editing" in normalized_contract
     assert "Never promote a behavior solely because Q_TEXT" in normalized_contract
     assert "Equal scores may still provide evidence" in normalized_contract
@@ -199,6 +201,9 @@ def test_trajectory_q_prompt_conservatively_revises_previous_q():
     assert "hypothesis, not a label" in normalized
     assert "trajectory remains the factual authority" in normalized
     assert "authoritative training supervision" in normalized
+    assert "reward of 1.0 as evidence of exact terminal success" in normalized
+    assert "reward below 1.0 is not exact success" in normalized
+    assert "without inventing hidden requirements" in normalized
     assert "Do not copy the numeric reward into Q_TEXT" in normalized
     assert "source query is embedded separately" in normalized
     assert "most discriminative evidence-supported" in normalized
