@@ -617,7 +617,10 @@ class AutomationBenchRunner:
                 stderr=subprocess.DEVNULL,
             ).strip()
         except (OSError, subprocess.SubprocessError):
-            return None
+            # The lean experiment image intentionally omits the git binary.
+            # Launchers must pass the resolved host commit explicitly so the
+            # result provenance remains complete inside that container.
+            return os.environ.get("MRL_TG_GIT_COMMIT") or None
 
     def _log_metrics(
         self, prefix: str, metrics: dict[str, Any], step: int
