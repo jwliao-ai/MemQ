@@ -186,6 +186,8 @@ def test_automationbench_optimizer_prompt_is_minimal_and_conservative():
     assert "establish their score ordering before editing" in normalized_contract
     assert "Never promote a behavior solely because Q_TEXT" in normalized_contract
     assert "Equal scores may still provide evidence" in normalized_contract
+    assert "current pre-update criterion" in normalized_contract
+    assert "not an optimizer input" in normalized_contract
     assert "do not rewrite the criterion as a task checklist" in normalized_contract
     assert "Return it unchanged" in normalized_contract
     assert "complete concise criterion as plain text, without headings" in normalized_contract
@@ -550,6 +552,7 @@ def test_automationbench_group_uses_latest_task_local_public_window_only():
     serialized = json.dumps(optimizer.evidence)
     assert "SECRET MEMORY BODY" not in serialized
     assert "retrieved_memories" not in serialized
+    assert critic.last_unified_update["group_q_refresh_count"] == 0
 
 
 def test_automationbench_group_exposes_only_scores_not_diagnostics_to_tgd():
@@ -764,6 +767,7 @@ def test_automationbench_group_refreshes_stale_q_before_optimizer():
         item["q_text"] for item in optimizer.evidence["rollouts"]
     ] == ["CURRENT Q", "CURRENT Q"]
     assert all(item["q_current_critic_version"] == 3 for item in versions)
+    assert critic.last_unified_update["group_q_refresh_count"] == 2
 
 
 def test_automationbench_same_region_task_groups_apply_serially():
@@ -801,6 +805,9 @@ def test_automationbench_same_region_task_groups_apply_serially():
     }
     controller.contrast_fingerprint_by_task_id = {}
     controller.last_group_advantage_stats = {}
+    controller.memory_service = SimpleNamespace(
+        _store=SimpleNamespace(get_all=lambda: [])
+    )
     controller.critics = {3: Critic()}
     controller.batch_count = 1
     controller.update_count = 0

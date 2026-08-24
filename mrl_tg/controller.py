@@ -1043,6 +1043,31 @@ class VPIController:
                 synced += 1
         return synced
 
+    def _sync_group_history_from_memory_store(self) -> int:
+        """Reconcile replay Q_TEXT with persisted current memory judgments."""
+        synced = 0
+        for payload in self.memory_service._store.get_all():
+            metadata = dict(payload.get("metadata") or {})
+            if metadata.get("source_algorithm") not in {
+                "vpi_trajectory_q_text",
+                "memrl_textgrad_rerank",
+            }:
+                continue
+            q_text = str(
+                metadata.get("full_content")
+                or metadata.get("textual_value")
+                or payload.get("memory")
+                or ""
+            ).strip()
+            if not q_text:
+                continue
+            synced += self._sync_trajectory_version_current_q(
+                memory_id=str(payload.get("id") or ""),
+                metadata=metadata,
+                q_text=q_text,
+            )
+        return synced
+
     def _sample_automationbench_group_versions(
         self,
         *,
@@ -2970,6 +2995,7 @@ class VPIController:
         self, *, epoch: int
     ) -> Tuple[int, List[int]]:
         """Apply one public-evidence Group TextGrad step per changed task window."""
+        q_versions_synced = self._sync_group_history_from_memory_store()
         by_region: Dict[
             int, List[Tuple[str, List[Dict[str, Any]], str]]
         ] = defaultdict(list)
@@ -3010,6 +3036,7 @@ class VPIController:
                 "failure_types": {},
                 "version_counts": {},
                 "trajectory_references_consumed": 0,
+                "q_versions_synced_from_memory": q_versions_synced,
             }
             return 0, []
 
@@ -3119,6 +3146,7 @@ class VPIController:
             "group_update_reasons": dict(aggregate),
             "version_counts": dict(version_counts),
             "trajectory_references_consumed": trajectory_references,
+            "q_versions_synced_from_memory": q_versions_synced,
         }
         return changed, sorted(set(failed_regions))
 

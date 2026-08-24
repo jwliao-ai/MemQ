@@ -1668,6 +1668,7 @@ class RegionalTextGradCritic:
         """Update one generic regional criterion from public AutomationBench evidence."""
         context = dict(audit_context or {})
         is_group = bool(versions_by_task_id)
+        group_q_refresh_count = 0
         if is_group:
             groups = dict(versions_by_task_id or {})
             if len(groups) != 1:
@@ -1691,6 +1692,11 @@ class RegionalTextGradCritic:
                     criterion_before=self.criterion.value,
                     audit_context=context,
                 )
+            group_q_refresh_count = sum(
+                not str(item.get("q_current") or "").strip()
+                or int(item.get("q_current_critic_version", -1)) != self.version
+                for item in ordered
+            )
             ordered = [
                 self._refresh_automationbench_group_q(
                     item,
@@ -1738,6 +1744,7 @@ class RegionalTextGradCritic:
             "update_kind": update_kind,
             "rollout_count": len(rollouts),
             "prompt_chars": len(gradient),
+            "group_q_refresh_count": group_q_refresh_count,
         }
         gradient_var = Variable(
             gradient,
@@ -1760,6 +1767,7 @@ class RegionalTextGradCritic:
                 update_kind=update_kind,
                 rollout_count=len(rollouts),
                 prompt_chars=len(gradient),
+                group_q_refresh_count=group_q_refresh_count,
                 **context,
             ):
                 self.textual_optimizer.step()
@@ -1812,6 +1820,7 @@ class RegionalTextGradCritic:
                     ),
                     "rollout_count": len(rollouts),
                     "prompt_chars": len(gradient),
+                    "group_q_refresh_count": group_q_refresh_count,
                 },
             )
         return True
