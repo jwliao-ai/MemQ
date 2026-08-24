@@ -172,7 +172,12 @@ def test_automationbench_optimizer_prompt_is_minimal_and_conservative():
     assert "low learning rate" in normalized_system_prompt
     assert "authoritative training supervision" in normalized_system_prompt
     assert "hypotheses, not labels" in normalized_system_prompt
-    assert "follow the observed score ordering" in normalized_system_prompt
+    assert (
+        "exact success determines complete task completion"
+        in normalized_system_prompt
+    )
+    assert "partial credit diagnoses useful progress" in normalized_system_prompt
+    assert "follow the observed outcomes" in normalized_system_prompt
     assert "creatively and critically improve" not in system_prompt
     assert "Glossary of tags" not in system_prompt
     assert "<IMPROVED_VARIABLE>" not in system_prompt
@@ -182,7 +187,12 @@ def test_automationbench_optimizer_prompt_is_minimal_and_conservative():
     contract = AUTOMATIONBENCH_UNIFIED_EVIDENCE_CONTRACT
     normalized_contract = " ".join(contract.split())
     assert "authoritative training supervision" in normalized_contract
-    assert "follow the scores" in normalized_contract
+    assert "Exact success determines" in normalized_contract
+    assert (
+        "high-partial-credit exact failure is not a complete success"
+        in normalized_contract
+    )
+    assert "follow the outcomes" in normalized_contract
     assert "establish their score ordering before editing" in normalized_contract
     assert "Never promote a behavior solely because Q_TEXT" in normalized_contract
     assert "Equal scores may still provide evidence" in normalized_contract
@@ -201,7 +211,7 @@ def test_trajectory_q_prompt_conservatively_revises_previous_q():
     assert "hypothesis, not a label" in normalized
     assert "trajectory remains the factual authority" in normalized
     assert "authoritative training supervision" in normalized
-    assert "Do not copy the numeric reward into Q_TEXT" in normalized
+    assert "Do not copy numeric scores into Q_TEXT" in normalized
     assert "source query is embedded separately" in normalized
     assert "most discriminative evidence-supported" in normalized
     assert "avoid generic framing" in normalized
@@ -226,10 +236,12 @@ def test_textual_reranker_prefers_discriminative_near_duplicate_key():
     assert "evidence-supported causal difference" in normalized
     assert "Do not rank near-duplicates by task-word overlap alone" in normalized
     assert "Historical Response" not in prompt
-    assert "Observed Reward" in prompt
+    assert "Exact Success" in prompt
+    assert "Partial Credit" in prompt
     assert "first 100 characters" in prompt
     assert "last 200 characters" in prompt
-    assert "observed reward is authoritative supervision" in normalized
+    assert "exact_success determines complete outcome quality" in normalized
+    assert "partial_credit measures useful progress" in normalized
 
 
 def make_rerank_controller(*, mode, llm):
@@ -263,6 +275,10 @@ def rerank_memories():
             "metadata": {
                 "textual_value": "Q_TEXT A",
                 "terminal_reward": 0.9,
+                "reflection_diagnostics": {
+                    "exact_success": False,
+                    "partial_credit": 0.9,
+                },
                 "vpi_actor_response": trajectory_a,
             },
         },
@@ -273,6 +289,10 @@ def rerank_memories():
             "metadata": {
                 "textual_value": "Q_TEXT B",
                 "terminal_reward": 0.1,
+                "reflection_diagnostics": {
+                    "exact_success": False,
+                    "partial_credit": 0.1,
+                },
                 "vpi_actor_response": trajectory_b,
             },
         },
@@ -288,8 +308,9 @@ def test_automationbench_llm_topk_reranker_receives_compact_scored_evidence():
     prompt = llm.prompts[-1]
     assert "Q_TEXT A" in prompt
     assert "Q_TEXT B" in prompt
-    assert '"observed_reward": 0.9' in prompt
-    assert '"observed_reward": 0.1' in prompt
+    assert '"exact_success": false' in prompt
+    assert '"partial_credit": 0.9' in prompt
+    assert '"partial_credit": 0.1' in prompt
     assert "BEGIN_A" in prompt
     assert "BEGIN_B" in prompt
     assert "END_A" in prompt
@@ -306,8 +327,9 @@ def test_automationbench_softmax_reranker_receives_compact_scored_evidence():
 
     assert len(llm.prompts) == 2
     assert all("Q_TEXT" in prompt for prompt in llm.prompts)
-    assert any('"observed_reward": 0.9' in prompt for prompt in llm.prompts)
-    assert any('"observed_reward": 0.1' in prompt for prompt in llm.prompts)
+    assert all('"exact_success": false' in prompt for prompt in llm.prompts)
+    assert any('"partial_credit": 0.9' in prompt for prompt in llm.prompts)
+    assert any('"partial_credit": 0.1' in prompt for prompt in llm.prompts)
     assert all("MIDDLE_SECRET" not in prompt for prompt in llm.prompts)
     assert all("historical_response" not in prompt for prompt in llm.prompts)
 
@@ -346,13 +368,16 @@ def test_trajectory_q_call_receives_previous_q_and_observed_reward():
         "Process the account",
         "ASSISTANT: inspect\nTOOL: ok",
         previous_q_text="Q_TEXT: previous guidance",
+        exact_success=False,
         observed_reward=0.75,
     )
 
     user_prompt = str(llm.messages[-1]["content"])
     assert "Previous Q_TEXT" in user_prompt
     assert "Q_TEXT: previous guidance" in user_prompt
-    assert "Observed terminal reward" in user_prompt
+    assert "Exact completion label" in user_prompt
+    assert "false" in user_prompt
+    assert "Partial-credit score" in user_prompt
     assert "0.75" in user_prompt
 
 
@@ -577,8 +602,9 @@ def test_automationbench_group_exposes_only_scores_not_diagnostics_to_tgd():
         audit_context={"epoch": 2, "group_task_id": "sales.example"},
     )
     first = optimizer.evidence["rollouts"][0]["outcome"]
+    assert first["exact_success"] is False
     assert first["partial_credit"] == 0.25
-    assert first["overall_reward"] == 0.25
+    assert "overall_reward" not in first
     assert "benchmark_assertions" not in first
     assert "execution_diagnostics" not in first
     assert "current task-local criterion" in optimizer.evidence["contract"]
@@ -642,6 +668,8 @@ def test_task_specific_optimizer_output_is_not_hard_blocked():
         },
     )
     assert critic.update_textual([signal], audit_context={"epoch": 1})
+    outcome = optimizer.evidence["rollouts"][0]["outcome"]
+    assert outcome == {"exact_success": False, "partial_credit": 0.25}
     assert "partial_credit" in str(critic.criterion.value)
     assert critic.last_unified_update["status"] == "changed"
 
@@ -684,6 +712,7 @@ def test_automationbench_group_history_progresses_to_recent_four():
     assert latest["q_at_collection"] == "q-5"
     assert latest["q_current"] == "q-5"
     assert latest["q_current_critic_version"] == 2
+    assert latest["exact_success"] is False
     assert latest["memory_id"] == "own-memory-5"
     assert "q_text" not in latest
 
@@ -761,6 +790,7 @@ def test_automationbench_group_refreshes_stale_q_before_optimizer():
     )
 
     assert len(refreshed) == 2
+    assert [item["exact_success"] for item in refreshed] == [False, False]
     assert [item["observed_reward"] for item in refreshed] == [0.25, 0.5]
     assert all(item["previous_q_text"].startswith("STALE Q") for item in refreshed)
     assert [

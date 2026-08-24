@@ -80,6 +80,7 @@ def test_textgrad_memory_renders_q_text_before_complete_historical_trajectory():
                 "textual_guidance": "Q_TEXT:\nCAUSE:\nVerified live state.",
                 "vpi_source_trajectory": historical,
                 "reflection_diagnostics": {
+                    "exact_success": False,
                     "partial_credit": 0.75,
                     "benchmark_assertions": [{
                         "type": "record_updated",
@@ -97,6 +98,7 @@ def test_textgrad_memory_renders_q_text_before_complete_historical_trajectory():
     assert context.index("Q_TEXT:") < context.index("HISTORICAL RESPONSE:")
     assert historical in context
     assert "HISTORICAL EVALUATOR FEEDBACK:" in context
+    assert '"exact_success": false' in context
     assert '"partial_credit": 0.75' in context
     assert '"type": "record_updated"' in context
     assert "procedure text that must not replace the trajectory" not in context
@@ -109,7 +111,10 @@ def test_formal_textgrad_actor_context_is_q_only_with_public_feedback():
                 "source_algorithm": "vpi_trajectory_q_text",
                 "textual_guidance": "Q_TEXT:\nVerify the live state first.",
                 "vpi_source_trajectory": "DO NOT SHOW THIS TRAJECTORY",
-                "reflection_diagnostics": {"partial_credit": 0.25},
+                "reflection_diagnostics": {
+                    "exact_success": False,
+                    "partial_credit": 0.25,
+                },
             },
         }],
         strip_trajectory=False,
@@ -117,6 +122,7 @@ def test_formal_textgrad_actor_context_is_q_only_with_public_feedback():
     )
 
     assert "Q_TEXT:" in context
+    assert '"exact_success": false' in context
     assert '"partial_credit": 0.25' in context
     assert "HISTORICAL RESPONSE:" not in context
     assert "DO NOT SHOW THIS TRAJECTORY" not in context
@@ -128,6 +134,7 @@ def test_verifier_assertions_can_be_hidden_from_actor_memory():
         "metadata": {
             "source_algorithm": "memrl_q_guide",
             "reflection_diagnostics": {
+                "exact_success": False,
                 "partial_credit": 0.5,
                 "benchmark_assertions": [
                     {
@@ -153,6 +160,7 @@ def test_verifier_assertions_can_be_hidden_from_actor_memory():
     )
 
     assert '"partial_credit": 0.5' in learner_only
+    assert '"exact_success": false' in learner_only
     assert "benchmark_assertions" not in learner_only
     assert "record_updated" not in learner_only
     assert "benchmark_assertions" in actor_oracle
@@ -164,7 +172,10 @@ def test_partial_credit_can_be_hidden_from_actor_memory():
         "content": "Reusable reflection",
         "metadata": {
             "source_algorithm": "memrl_q_guide",
-            "reflection_diagnostics": {"partial_credit": 0.5},
+            "reflection_diagnostics": {
+                "exact_success": False,
+                "partial_credit": 0.5,
+            },
             "partial_credit_diagnostic": 0.5,
         },
     }
@@ -177,6 +188,7 @@ def test_partial_credit_can_be_hidden_from_actor_memory():
     )
 
     assert "Reusable reflection" in context
+    assert "exact_success" not in context
     assert "partial_credit" not in context
     assert "HISTORICAL EVALUATOR FEEDBACK:" not in context
 
@@ -241,6 +253,7 @@ def test_memrl_q_guide_renders_reflection_and_feedback_without_numeric_q():
                 "source_algorithm": "memrl_q_guide",
                 "q_value": 0.91,
                 "reflection_diagnostics": {
+                    "exact_success": False,
                     "partial_credit": 0.75,
                     "benchmark_assertions": [{
                         "type": "record_updated",
@@ -256,6 +269,7 @@ def test_memrl_q_guide_renders_reflection_and_feedback_without_numeric_q():
 
     assert "[MEMRL MEMORY 1]" in context
     assert "Verify state, then mutate." in context
+    assert '"exact_success": false' in context
     assert '"partial_credit": 0.75' in context
     assert "benchmark_assertions" not in context
     assert "record_updated" not in context
@@ -268,13 +282,17 @@ def test_memrl_public_memory_exposes_partial_credit_without_assertions():
             "content": "SCRIPT:\nVerify state, then mutate.",
             "metadata": {
                 "source_algorithm": "memrl",
-                "reflection_diagnostics": {"partial_credit": 0.25},
+                "reflection_diagnostics": {
+                    "exact_success": False,
+                    "partial_credit": 0.25,
+                },
             },
         }],
         strip_trajectory=False,
     )
 
     assert "[MEMRL MEMORY 1]" in context
+    assert '"exact_success": false' in context
     assert '"partial_credit": 0.25' in context
     assert "benchmark_assertions" not in context
 

@@ -68,24 +68,27 @@ AUTOMATIONBENCH_OPTIMIZER_SYSTEM_PROMPT = """
 You continuously update a persistent task-local trajectory-value criterion.
 Learn conservatively from repeated attempts of the same task: compare their
 trajectories, Q_TEXT reasoning, scores, and the complete previous criterion
-before deciding what the criterion has learned. Numeric overall reward and
-partial credit are the authoritative training supervision; Q_TEXT and the
-previous criterion are hypotheses, not labels. When they conflict, follow the
-observed score ordering and use the trajectories to explain the behavioral
-difference. Use a low learning rate: retain stable knowledge, avoid reacting to
-incidental details, and follow the requested output format exactly.
+before deciding what the criterion has learned. Exact success and partial credit
+are the authoritative training supervision: exact success determines complete
+task completion, while partial credit diagnoses useful progress and remaining
+gaps. Q_TEXT and the previous criterion are hypotheses, not labels. When they
+conflict, follow the observed outcomes and use the trajectories to explain the
+behavioral difference. Use a low learning rate: retain stable knowledge, avoid
+reacting to incidental details, and follow the requested output format exactly.
 """.strip()
 
 AUTOMATIONBENCH_UNIFIED_EVIDENCE_CONTRACT = """
 Update the current task-local criterion from same-task attempts listed oldest
 to newest. Each attempt provides its public trajectory, a reward-supervised
-Q_TEXT evaluated by the current pre-update criterion, overall reward, and partial
+Q_TEXT evaluated by the current pre-update criterion, exact success, and partial
 credit. Historical collection-time Q_TEXT is retained for audit but is not an
 optimizer input. Compare current Q_TEXT judgments and outcomes with the complete
-previous criterion. Numeric overall reward and partial credit are the
-authoritative training supervision, but raw scores are not actor inputs at
-retrieval or execution time. Q_TEXT and the previous criterion are hypotheses:
-if either conflicts with observed score ordering, follow the scores and use the
+previous criterion. Exact success determines whether an attempt completed the
+whole task; partial credit identifies progress and remaining gaps. A
+high-partial-credit exact failure is not a complete success. These outcomes are
+the authoritative training supervision and must not be copied into Q_TEXT.
+Q_TEXT and the previous criterion are hypotheses:
+if either conflicts with observed outcomes, follow the outcomes and use the
 trajectories only to explain why.
 Retrieved memory bodies are absent.
 
@@ -177,6 +180,8 @@ _CONFIDENCE_HEADINGS = ("BASE", "SUPPORTED", "OBSERVED", "UNCERTAIN")
 _PRIVATE_SUPERVISION_FIELDS = (
     "axis_score",
     "axis_reward",
+    "exact_success",
+    "partial_credit",
     "overall_reward",
     "clipped_score",
     "raw_score",
@@ -801,7 +806,9 @@ class RegionalTextGradCritic:
                 "Regional trajectory-value criterion:\n{criterion}\n\n"
                 "Previous Q_TEXT (blank for the first estimate):\n"
                 "{previous_q_text}\n\n"
-                "Observed terminal reward (authoritative training supervision; "
+                "Exact completion label (authoritative training supervision; "
+                "blank only when unavailable):\n{exact_success}\n\n"
+                "Partial-credit score (authoritative training supervision; "
                 "blank only when unavailable):\n{observed_reward}\n\n"
                 "User query:\n{query}\n\n"
                 "Completed trajectory (post-hoc evaluator details are hidden):\n"
@@ -810,6 +817,7 @@ class RegionalTextGradCritic:
             fields={
                 "criterion": None,
                 "previous_q_text": None,
+                "exact_success": None,
                 "observed_reward": None,
                 "query": None,
                 "trajectory": None,
@@ -1108,6 +1116,7 @@ class RegionalTextGradCritic:
         trajectory: str,
         *,
         previous_q_text: str = "",
+        exact_success: Optional[bool] = None,
         observed_reward: Optional[float] = None,
         audit_context: Optional[Dict[str, Any]] = None,
     ) -> Variable:
@@ -1126,11 +1135,19 @@ class RegionalTextGradCritic:
                     "previous trajectory Q_TEXT; blank on first estimate"
                 ),
             ),
+            "exact_success": Variable(
+                "" if exact_success is None else str(bool(exact_success)).lower(),
+                requires_grad=False,
+                role_description=(
+                    "exact task-completion label used as authoritative "
+                    "training supervision"
+                ),
+            ),
             "observed_reward": Variable(
                 "" if observed_reward is None else str(float(observed_reward)),
                 requires_grad=False,
                 role_description=(
-                    "observed terminal reward used as authoritative training supervision"
+                    "partial-credit score used as authoritative training supervision"
                 ),
             ),
             "query": Variable(
@@ -1156,6 +1173,8 @@ class RegionalTextGradCritic:
             "critic_version_after": self.version,
             "criterion_before": self.criterion.value,
             "criterion_after": self.criterion.value,
+            "exact_success_visible_to_critic": exact_success is not None,
+            "partial_credit_visible_to_critic": observed_reward is not None,
             **dict(audit_context or {}),
         }
         with self.engine.audit_context(**context):
@@ -1569,13 +1588,17 @@ class RegionalTextGradCritic:
                 outcome.get("clipped_score", signal.terminal_reward),
             )
         )
+        exact_success = bool(
+            outcome.get(
+                "exact_success",
+                diagnostics.get("exact_success", partial_credit >= 1.0),
+            )
+        )
         return {
             "trajectory": str(signal.trajectory),
             "q_text": str(signal.textual_value),
             "outcome": {
-                "overall_reward": float(
-                    outcome.get("clipped_score", signal.terminal_reward)
-                ),
+                "exact_success": exact_success,
                 "partial_credit": partial_credit,
             },
         }
@@ -1595,11 +1618,17 @@ class RegionalTextGradCritic:
         partial_credit = float(
             diagnostics.get("partial_credit", version.get("clipped_score", 0.0))
         )
+        exact_success = bool(
+            version.get(
+                "exact_success",
+                diagnostics.get("exact_success", partial_credit >= 1.0),
+            )
+        )
         return {
             "trajectory": str(version.get("response") or ""),
             "q_text": q_current,
             "outcome": {
-                "overall_reward": float(version.get("clipped_score", 0.0)),
+                "exact_success": exact_success,
                 "partial_credit": partial_credit,
             },
         }
@@ -1639,6 +1668,15 @@ class RegionalTextGradCritic:
             str(normalized.get("query") or ""),
             str(normalized.get("response") or ""),
             previous_q_text=current_q or collection_q,
+            exact_success=bool(
+                normalized.get(
+                    "exact_success",
+                    dict(normalized.get("reflection_diagnostics") or {}).get(
+                        "exact_success",
+                        float(normalized.get("clipped_score", 0.0)) >= 1.0,
+                    ),
+                )
+            ),
             observed_reward=float(normalized.get("clipped_score", 0.0)),
             audit_context={
                 **audit_context,

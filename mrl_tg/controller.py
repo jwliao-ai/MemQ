@@ -151,6 +151,17 @@ class VPIController:
             return None
         return reward if math.isfinite(reward) else None
 
+    @staticmethod
+    def _memory_exact_success(metadata: Dict[str, Any]) -> Optional[bool]:
+        diagnostics = dict(metadata.get("reflection_diagnostics") or {})
+        raw = diagnostics.get("exact_success")
+        if raw is None:
+            raw = metadata.get(
+                "actor_memory_exact_success",
+                metadata.get("success"),
+            )
+        return None if raw is None else bool(raw)
+
     def _remember_raw_query_embedding(self, query: str) -> None:
         """Keep the live query index in query space, distinct from memory vectors."""
         self.memory_service.query_embeddings[str(query)] = (
@@ -945,6 +956,19 @@ class VPIController:
         versions = self.trajectory_versions_by_task_id.setdefault(key, [])
         q_at_collection = str(trajectory.get("vpi_q_text") or "").strip()
         q_critic_version = int(trajectory.get("vpi_critic_version", -1))
+        diagnostics = dict(outcome.get("reflection_diagnostics") or {})
+        exact_success = bool(
+            outcome.get(
+                "exact_success",
+                diagnostics.get(
+                    "exact_success",
+                    trajectory.get(
+                        "success",
+                        float(outcome["clipped_score"]) >= 1.0,
+                    ),
+                ),
+            )
+        )
         version = {
             "task_id": key,
             "epoch": int(epoch),
@@ -958,6 +982,7 @@ class VPIController:
             "q_current": q_at_collection,
             "q_current_critic_version": q_critic_version,
             "clipped_score": float(outcome["clipped_score"]),
+            "exact_success": exact_success,
             "region_id": int(trajectory.get("vpi_region_id", 0)),
             # Retrieval provenance is audit-only. Never cache memory bodies in
             # critic trajectory history or expose them to credit assignment.
@@ -967,9 +992,7 @@ class VPIController:
                 for memory in memory_list
             ][:3],
         }
-        version["reflection_diagnostics"] = dict(
-            outcome.get("reflection_diagnostics") or {}
-        )
+        version["reflection_diagnostics"] = diagnostics
         versions.append(version)
         history_size = int(getattr(
             self.config,
@@ -1360,6 +1383,11 @@ class VPIController:
                 if isinstance(outcome_feedback, dict)
                 else (1.0 if bool(trajectory.get("success")) else 0.0)
             )
+            exact_success = bool(
+                outcome_feedback.get("exact_success", trajectory.get("success"))
+                if isinstance(outcome_feedback, dict)
+                else trajectory.get("success")
+            )
             raw_steps = list(trajectory.get("vpi_steps") or [])
             total_steps = max(1, len(raw_steps))
             jobs.append((
@@ -1370,6 +1398,7 @@ class VPIController:
                 completed_trajectory,
                 total_steps,
                 terminal_reward,
+                exact_success,
             ))
 
         job_by_index = {job[0]: job for job in jobs}
@@ -1381,6 +1410,7 @@ class VPIController:
                     self.critics[region_id].evaluate_trajectory_q_variable,
                     task,
                     completed_trajectory,
+                    exact_success=exact_success,
                     observed_reward=terminal_reward,
                     audit_context={
                         "epoch": int(epoch),
@@ -1388,6 +1418,7 @@ class VPIController:
                         "task_id": trajectory.get("sample_index"),
                         "value_granularity": "trajectory",
                         "total_steps": total_steps,
+                        "exact_success_visible_to_critic": True,
                         "reward_visible_to_critic": True,
                         "retrieved_memories_visible_to_critic": False,
                     },
@@ -1400,6 +1431,7 @@ class VPIController:
                     completed_trajectory,
                     total_steps,
                     terminal_reward,
+                    exact_success,
                 ) in jobs
             }
             for future in as_completed(futures):
@@ -1445,6 +1477,7 @@ class VPIController:
                 completed_trajectory,
                 total_steps,
                 terminal_reward,
+                _exact_success,
             ) = job_by_index[index]
             outcome_feedback = trajectory.get("vpi_outcome_feedback")
             packet = packets.get(index)
@@ -1745,6 +1778,8 @@ class VPIController:
             "domain": trajectory.get("domain", ""),
             "subdomain": trajectory.get("subdomain", ""),
             "terminal_reward": float(signal.terminal_reward),
+            "success": bool(trajectory.get("success")),
+            "actor_memory_exact_success": bool(trajectory.get("success")),
             "observed_outcome": (
                 "graded_multiobjective"
                 if signal.outcome_feedback is not None
@@ -1868,12 +1903,16 @@ class VPIController:
                         source_query,
                         source_answer,
                         previous_q_text=previous_q_text,
+                        exact_success=self._memory_exact_success(metadata),
                         observed_reward=observed_reward,
                         audit_context={
                             "epoch": int(epoch),
                             "task_id": actor_task_id,
                             "memory_id": memory_id,
                             "phase": "frozen_actor_q_text_refresh",
+                            "exact_success_visible_to_critic": (
+                                self._memory_exact_success(metadata) is not None
+                            ),
                             "reward_visible_to_critic": observed_reward is not None,
                             "memory_payload_mutated": False,
                         },
@@ -1977,7 +2016,8 @@ class VPIController:
                     source_trajectory
                 )
                 memory_info[-1].update({
-                    "observed_reward": self._memory_observed_reward(metadata),
+                    "exact_success": self._memory_exact_success(metadata),
+                    "partial_credit": self._memory_observed_reward(metadata),
                     "trajectory_begin": trajectory_begin,
                     "trajectory_end": trajectory_end,
                 })
@@ -2119,7 +2159,8 @@ class VPIController:
                     source_trajectory
                 )
                 memory_info.update({
-                    "observed_reward": self._memory_observed_reward(metadata),
+                    "exact_success": self._memory_exact_success(metadata),
+                    "partial_credit": self._memory_observed_reward(metadata),
                     "trajectory_begin": trajectory_begin,
                     "trajectory_end": trajectory_end,
                 })
@@ -3371,9 +3412,13 @@ class VPIController:
                     query,
                     trajectory,
                     previous_q_text=previous_q_text,
+                    exact_success=self._memory_exact_success(metadata),
                     observed_reward=observed_reward,
                     audit_context={
                         **audit_context,
+                        "exact_success_visible_to_critic": (
+                            self._memory_exact_success(metadata) is not None
+                        ),
                         "reward_visible_to_critic": observed_reward is not None,
                         "source_critic_version": metadata.get(
                             "vpi_critic_version"

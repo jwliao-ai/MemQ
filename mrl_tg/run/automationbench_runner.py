@@ -972,6 +972,7 @@ class AutomationBenchRunner:
             textgrad_trajectories = []
             for output, memory_ids in zip(learnable, retrieved_ids, strict=True):
                 reward = float(output.get("reward", 0.0) or 0.0)
+                exact_success = self._success(output)
                 task_id = self._task_name(output)
                 public_trajectory = serialize_trajectory(output)
                 diagnostics = self._reflection_diagnostics(output)
@@ -995,9 +996,10 @@ class AutomationBenchRunner:
                         "raw_score": reward,
                         "clipped_score": reward,
                         "normalized_score": reward,
+                        "exact_success": exact_success,
                         "reflection_diagnostics": diagnostics,
                     },
-                    "success": self._success(output),
+                    "success": exact_success,
                     "domain": task_id.split(".", 1)[0],
                     "subdomain": task_id,
                     "vpi_memory_id": str(uuid.uuid5(
@@ -1031,6 +1033,7 @@ class AutomationBenchRunner:
                         "reflection_diagnostics": self._reflection_diagnostics(
                             learnable[index]
                         ),
+                        "actor_memory_exact_success": bool(successes[index]),
                         "actor_memory_partial_credit": outcome_rewards[index],
                     })
                     if uses_numeric_q:

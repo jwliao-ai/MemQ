@@ -363,6 +363,15 @@ def format_memory_context(
             diagnostics = dict(metadata.get("reflection_diagnostics") or {})
             feedback: dict[str, Any] = {}
             if include_partial_credit:
+                exact_success = diagnostics.get(
+                    "exact_success",
+                    metadata.get(
+                        "actor_memory_exact_success",
+                        metadata.get("success"),
+                    ),
+                )
+                if exact_success is not None:
+                    feedback["exact_success"] = bool(exact_success)
                 feedback["partial_credit"] = float(
                     diagnostics.get(
                         "partial_credit",
@@ -394,6 +403,15 @@ def format_memory_context(
             diagnostics = dict(metadata.get("reflection_diagnostics") or {})
             feedback: dict[str, Any] = {}
             if include_partial_credit:
+                exact_success = diagnostics.get(
+                    "exact_success",
+                    metadata.get(
+                        "actor_memory_exact_success",
+                        metadata.get("success"),
+                    ),
+                )
+                if exact_success is not None:
+                    feedback["exact_success"] = bool(exact_success)
                 feedback["partial_credit"] = float(
                     diagnostics.get(
                         "partial_credit",

@@ -66,11 +66,15 @@ a future attempt.
 Use the task-local criterion as learned guidance, not as a checklist to copy.
 Judge the current query and trajectory evidence first. The completed trajectory
 contains actor reasoning, tool calls, and public environment observations. The
-observed terminal reward is supplied separately as authoritative training
-supervision; use it to calibrate the trajectory's value and diagnose which
-actions helped or hurt. Do not copy the numeric reward into Q_TEXT or expose
-post-hoc evaluator details. Do not output numeric probabilities, Q values,
-feature weights, bonuses, or penalties. Keep the answer compact.
+exact-completion label and partial-credit score are supplied separately as
+authoritative training supervision. Exact completion determines whether the
+trajectory is a complete successful demonstration; partial credit identifies
+useful progress and remaining gaps. A high-partial-credit exact failure must be
+described as a partial approach or cautionary counterexample, never as a complete
+success. Use both signals to diagnose which actions helped or hurt. Do not copy
+numeric scores into Q_TEXT or expose post-hoc evaluator details. Do not output
+numeric probabilities, Q values, feature weights, bonuses, or penalties. Keep
+the answer compact.
 
 When a previous Q_TEXT is supplied, revise it conservatively instead of
 rewriting it from scratch. Treat the previous Q_TEXT as a hypothesis, not a
@@ -461,16 +465,18 @@ def textual_rerank_prompt(
         "as a candidate answer to copy."
         if include_historical_response
         else "Use the Q_TEXT's RETRIEVAL_KEY and FEW_SHOT_GUIDANCE together with "
-        "the observed reward and compact raw trajectory evidence. First establish "
-        "task relevance. Among equally or nearly equally relevant candidates, "
-        "observed reward is authoritative supervision for outcome quality: do not "
-        "let a confident Q_TEXT reverse the reward ordering. Use trajectory_begin "
-        "and trajectory_end only to check whether Q_TEXT is grounded in the actual "
-        "attempt. A low-reward trajectory may still be selected as a counterexample "
-        "when its failure guidance directly matches the current task."
+        "exact_success, partial_credit, and compact raw trajectory evidence. First "
+        "establish task relevance. Among equally or nearly equally relevant "
+        "candidates, exact_success determines complete outcome quality and "
+        "partial_credit measures useful progress: do not let a confident Q_TEXT "
+        "reverse those labels. Use trajectory_begin and trajectory_end only to "
+        "check whether Q_TEXT is grounded in the actual attempt. An exact failure "
+        "may still be selected as a partial approach or counterexample when its "
+        "guidance directly matches the current task."
     )
     compact_fields = (
-        "\n- Observed Reward: The evaluator score for the historical attempt"
+        "\n- Exact Success: Whether the historical attempt completed the whole task"
+        "\n- Partial Credit: The evaluator score for progress on the historical attempt"
         "\n- Trajectory Begin: The first 100 characters of the historical trajectory"
         "\n- Trajectory End: The last 200 characters of the historical trajectory"
         if not include_historical_response
@@ -515,10 +521,12 @@ def textual_rerank_score_prompt(task: str, memory_json: str) -> str:
 Judge semantic relevance using both parts of the supplied historical Q_TEXT:
 its RETRIEVAL_KEY and its FEW_SHOT_GUIDANCE. Do not reject a memory merely
 because its historical trajectory failed.
-When observed_reward and compact trajectory edge evidence are supplied, first
-establish task relevance, then treat observed_reward as authoritative outcome
-quality supervision among comparably relevant candidates. Use trajectory_begin
-and trajectory_end only to audit whether Q_TEXT is grounded in the actual attempt.
+When exact_success, partial_credit, and compact trajectory edge evidence are
+supplied, first establish task relevance. Among comparably relevant candidates,
+exact_success determines complete outcome quality and partial_credit measures
+useful progress. A high-partial-credit exact failure is not a complete successful
+demonstration. Use trajectory_begin and trajectory_end only to audit whether
+Q_TEXT is grounded in the actual attempt.
 For near-duplicate tasks, reward a RETRIEVAL_KEY that identifies a relevant
 evidence-supported causal difference and a clear demonstration, partial, or
 counterexample role; do not rely on task-word overlap alone.
