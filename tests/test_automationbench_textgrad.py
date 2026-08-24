@@ -454,7 +454,7 @@ def test_automationbench_single_uses_one_raw_public_evidence_tgd_step():
     assert optimizer.calls == 1
     assert optimizer.evidence["update_kind"] == "single"
     assert len(optimizer.evidence["rollouts"]) == 1
-    assert optimizer.evidence["rollouts"][0]["q_prev"] == "REWARD-BLIND Q_PREV"
+    assert optimizer.evidence["rollouts"][0]["q_text"] == "REWARD-BLIND Q_PREV"
 
 
 def test_automationbench_epoch_end_single_uses_unified_path_without_td_prepass():
@@ -521,7 +521,10 @@ def test_automationbench_group_uses_latest_task_local_public_window_only():
         "epoch": epoch,
         "query": "same public task",
         "response": f"trajectory-{epoch}",
-        "q_text": f"q-prev-{epoch}",
+        "q_at_collection": f"q-at-collection-{epoch}",
+        "q_at_collection_critic_version": 0,
+        "q_current": f"q-current-{epoch}",
+        "q_current_critic_version": 0,
         "clipped_score": 0.25 * epoch,
         "reflection_diagnostics": diagnostics(0.25 * epoch),
         "retrieved_memories": [{"content": "SECRET MEMORY BODY"}],
@@ -539,6 +542,10 @@ def test_automationbench_group_uses_latest_task_local_public_window_only():
     assert [
         item["trajectory"] for item in optimizer.evidence["rollouts"]
     ] == ["trajectory-1", "trajectory-2", "trajectory-3", "trajectory-4"]
+    assert [
+        item["q_text"] for item in optimizer.evidence["rollouts"]
+    ] == ["q-current-1", "q-current-2", "q-current-3", "q-current-4"]
+    assert "q-at-collection" not in json.dumps(optimizer.evidence)
     assert "criterion_scope" not in optimizer.evidence
     serialized = json.dumps(optimizer.evidence)
     assert "SECRET MEMORY BODY" not in serialized
@@ -553,7 +560,10 @@ def test_automationbench_group_exposes_only_scores_not_diagnostics_to_tgd():
         "epoch": epoch,
         "query": "same task",
         "response": f"trajectory-{epoch}",
-        "q_text": f"q-prev-{epoch}",
+        "q_at_collection": f"q-at-collection-{epoch}",
+        "q_at_collection_critic_version": 0,
+        "q_current": f"q-current-{epoch}",
+        "q_current_critic_version": 0,
         "clipped_score": 0.25 * epoch,
         "reflection_diagnostics": diagnostics(
             0.25 * epoch, with_assertions=True
@@ -648,6 +658,8 @@ def test_automationbench_group_history_progresses_to_recent_four():
             "task_description": "same task",
             "actor_response": f"trajectory-{epoch}",
             "vpi_q_text": f"q-{epoch}",
+            "vpi_critic_version": 2,
+            "vpi_memory_id": f"own-memory-{epoch}",
             "vpi_region_id": 7,
             "retrieved_mems": {
                 "automationbench": [{"memory_id": f"m-{epoch}"}]
@@ -665,6 +677,12 @@ def test_automationbench_group_history_progresses_to_recent_four():
         item["epoch"]
         for item in controller.trajectory_versions_by_task_id["sales.example"]
     ] == [2, 3, 4, 5]
+    latest = controller.trajectory_versions_by_task_id["sales.example"][-1]
+    assert latest["q_at_collection"] == "q-5"
+    assert latest["q_current"] == "q-5"
+    assert latest["q_current_critic_version"] == 2
+    assert latest["memory_id"] == "own-memory-5"
+    assert "q_text" not in latest
 
 
 def test_automationbench_random_group_keeps_history_and_always_includes_current():
@@ -684,6 +702,7 @@ def test_automationbench_random_group_keeps_history_and_always_includes_current(
             "task_description": "same task",
             "actor_response": f"trajectory-{epoch}",
             "vpi_q_text": f"q-{epoch}",
+            "vpi_critic_version": 0,
             "vpi_region_id": 7,
             "retrieved_mems": {
                 "automationbench": [{"memory_id": f"m-{epoch}"}]
@@ -709,6 +728,44 @@ def test_automationbench_random_group_keeps_history_and_always_includes_current(
     assert len({item["epoch"] for item in first}) == 4
 
 
+def test_automationbench_group_refreshes_stale_q_before_optimizer():
+    critic = make_critic()
+    critic.version = 3
+    refreshed = []
+
+    def evaluate(_query, _trajectory, **kwargs):
+        refreshed.append(kwargs)
+        return SimpleNamespace(value="CURRENT Q")
+
+    critic.evaluate_trajectory_q_variable = evaluate
+    optimizer = CaptureOptimizer(critic.criterion)
+    critic.textual_optimizer = optimizer
+    versions = [{
+        "epoch": epoch,
+        "query": "same task",
+        "response": f"trajectory-{epoch}",
+        "q_at_collection": f"OLD Q {epoch}",
+        "q_at_collection_critic_version": 0,
+        "q_current": f"STALE Q {epoch}",
+        "q_current_critic_version": 1,
+        "clipped_score": 0.25 * epoch,
+        "reflection_diagnostics": diagnostics(0.25 * epoch),
+    } for epoch in (1, 2)]
+
+    assert critic.update_textual_from_contrasts(
+        {"sales.example": versions},
+        audit_context={"epoch": 2, "group_task_id": "sales.example"},
+    )
+
+    assert len(refreshed) == 2
+    assert [item["observed_reward"] for item in refreshed] == [0.25, 0.5]
+    assert all(item["previous_q_text"].startswith("STALE Q") for item in refreshed)
+    assert [
+        item["q_text"] for item in optimizer.evidence["rollouts"]
+    ] == ["CURRENT Q", "CURRENT Q"]
+    assert all(item["q_current_critic_version"] == 3 for item in versions)
+
+
 def test_automationbench_same_region_task_groups_apply_serially():
     calls = []
 
@@ -731,7 +788,10 @@ def test_automationbench_same_region_task_groups_apply_serially():
             "epoch": epoch,
             "query": task_id,
             "response": f"trajectory-{epoch}",
-            "q_text": f"q-{epoch}",
+            "q_at_collection": f"q-{epoch}",
+            "q_at_collection_critic_version": 0,
+            "q_current": f"q-{epoch}",
+            "q_current_critic_version": 0,
             "clipped_score": 0.5,
             "reflection_diagnostics": diagnostics(0.5),
             "region_id": 3,
@@ -785,8 +845,11 @@ def test_automationbench_textgrad_memory_q_text_is_refreshable():
         "memory": "old q",
         "metadata": {
             "source_algorithm": "memrl_textgrad_rerank",
+            "value_format": "trajectory_q_text",
+            "task_id": "sales.example",
             "vpi_region_id": 3,
             "vpi_critic_version": 1,
+            "vpi_created_epoch": 0,
             "vpi_source_query": "Process the account",
             "vpi_source_trajectory": "ASSISTANT: inspect\nTOOL: ok",
         },
@@ -830,6 +893,18 @@ def test_automationbench_textgrad_memory_q_text_is_refreshable():
     controller.config = SimpleNamespace(max_workers=1, reeval_recent_limit=0)
     controller.critics = {3: critic}
     controller._last_reevaluation_stats = {}
+    controller.trajectory_versions_by_task_id = {
+        "sales.example": [{
+            "task_id": "sales.example",
+            "epoch": 0,
+            "query": "Process the account",
+            "response": "ASSISTANT: inspect\nTOOL: ok",
+            # Exercise migration from a pre-refactor checkpoint.
+            "q_text": "old q",
+            "clipped_score": 0.0,
+            "region_id": 3,
+        }]
+    }
 
     changed = controller.reestimate_stale_memories(
         region_ids=[3],
@@ -845,3 +920,9 @@ def test_automationbench_textgrad_memory_q_text_is_refreshable():
     assert "ASSISTANT: inspect" in metadata["vpi_retrieval_embedding_text"]
     assert "account mutation" not in metadata["vpi_retrieval_embedding_text"]
     assert controller.memory_service._store.added[0][0] == "m1"
+    replay = controller.trajectory_versions_by_task_id["sales.example"][0]
+    assert replay["memory_id"] == "m1"
+    assert replay["q_at_collection"] == "old q"
+    assert replay["q_current"].startswith("Q_TEXT:")
+    assert replay["q_current_critic_version"] == 2
+    assert "q_text" not in replay

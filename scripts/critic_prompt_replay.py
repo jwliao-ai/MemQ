@@ -163,7 +163,7 @@ def compact_patch_prompt(before: str, evidence: dict[str, Any]) -> str:
             "ROLLOUT {order} — reward={reward}\n{summary}".format(
                 order=rollout.get("order"),
                 reward=outcome.get("partial_credit"),
-                summary=str(rollout.get("q_prev") or ""),
+                summary=str(rollout.get("q_text") or rollout.get("q_prev") or ""),
             )
         )
     return """

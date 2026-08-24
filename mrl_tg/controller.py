@@ -750,7 +750,6 @@ class VPIController:
                 "region_memory_count, or epoch_end"
             )
         for index, (trajectory, signals, region_id) in enumerate(evaluated):
-            self._record_trajectory_version(trajectory, epoch=epoch)
             positive_learning_skipped += int(
                 bool(trajectory.get("vpi_positive_learning_skipped"))
             )
@@ -820,6 +819,11 @@ class VPIController:
                         (memory_id, representative)
                     )
                     self.textual_epoch_signal_cache[region_id].append(representative)
+            if memory_id is not None:
+                # Bind the Group replay record to the exact persisted memory whose
+                # Q_TEXT is refreshed after each criterion update.
+                trajectory["vpi_memory_id"] = str(memory_id)
+            self._record_trajectory_version(trajectory, epoch=epoch)
             result_vis.append((str(trajectory["task_description"]), memory_id))
 
         self.batch_count += 1
@@ -939,12 +943,20 @@ class VPIController:
             return
         key = str(task_id)
         versions = self.trajectory_versions_by_task_id.setdefault(key, [])
+        q_at_collection = str(trajectory.get("vpi_q_text") or "").strip()
+        q_critic_version = int(trajectory.get("vpi_critic_version", -1))
         version = {
             "task_id": key,
             "epoch": int(epoch),
             "query": str(trajectory.get("task_description") or ""),
             "response": response,
-            "q_text": str(trajectory.get("vpi_q_text") or ""),
+            "memory_id": str(trajectory.get("vpi_memory_id") or ""),
+            # Keep the historical judgment for audit, but never use it as the
+            # default Group optimizer input after the criterion has changed.
+            "q_at_collection": q_at_collection,
+            "q_at_collection_critic_version": q_critic_version,
+            "q_current": q_at_collection,
+            "q_current_critic_version": q_critic_version,
             "clipped_score": float(outcome["clipped_score"]),
             "region_id": int(trajectory.get("vpi_region_id", 0)),
             # Retrieval provenance is audit-only. Never cache memory bodies in
@@ -966,6 +978,70 @@ class VPIController:
         ))
         if history_size > 0:
             del versions[:-history_size]
+
+    @staticmethod
+    def _normalize_trajectory_version(
+        version: Dict[str, Any],
+    ) -> Dict[str, Any]:
+        """Migrate one legacy Group replay item to explicit Q version fields."""
+        normalized = dict(version)
+        legacy_q = str(normalized.get("q_text") or "").strip()
+        collection_q = str(
+            normalized.get("q_at_collection") or legacy_q
+        ).strip()
+        current_q = str(normalized.get("q_current") or collection_q).strip()
+        collection_version = int(
+            normalized.get("q_at_collection_critic_version", -1)
+        )
+        current_version = int(
+            normalized.get("q_current_critic_version", collection_version)
+        )
+        normalized.update({
+            "memory_id": str(normalized.get("memory_id") or ""),
+            "q_at_collection": collection_q,
+            "q_at_collection_critic_version": collection_version,
+            "q_current": current_q,
+            "q_current_critic_version": current_version,
+        })
+        # `q_text` was ambiguous: it could mean either the collection-time or
+        # latest judgment. New snapshots persist the explicit fields only.
+        normalized.pop("q_text", None)
+        return normalized
+
+    def _sync_trajectory_version_current_q(
+        self,
+        *,
+        memory_id: str,
+        metadata: Dict[str, Any],
+        q_text: str,
+    ) -> int:
+        """Synchronize refreshed memory Q_TEXT into Group replay audit state."""
+        histories = getattr(self, "trajectory_versions_by_task_id", {})
+        if not histories:
+            return 0
+        task_id = str(metadata.get("task_id") or "")
+        created_epoch = int(metadata.get("vpi_created_epoch", -1))
+        critic_version = int(metadata.get("vpi_critic_version", -1))
+        synced = 0
+        for history_task_id, versions in histories.items():
+            for index, raw_version in enumerate(versions):
+                version = self._normalize_trajectory_version(raw_version)
+                same_memory = bool(memory_id) and version["memory_id"] == memory_id
+                legacy_match = (
+                    not version["memory_id"]
+                    and str(history_task_id) == task_id
+                    and int(version.get("epoch", -1)) == created_epoch
+                )
+                if not (same_memory or legacy_match):
+                    continue
+                version.update({
+                    "memory_id": str(memory_id),
+                    "q_current": str(q_text).strip(),
+                    "q_current_critic_version": critic_version,
+                })
+                versions[index] = version
+                synced += 1
+        return synced
 
     def _sample_automationbench_group_versions(
         self,
@@ -1693,6 +1769,7 @@ class VPIController:
         # existing id. Resume may regenerate a Q_TEXT with a new CONDITION, so a
         # metadata-only update would leave retrieval indexed by stale semantics.
         self.memory_service._store.add(memory_id, embedding, payload)
+        trajectory["vpi_memory_id"] = memory_id
         self._index_memory_for_query(task_description, memory_id)
         self._remember_raw_query_embedding(task_description)
         return memory_id
@@ -3349,6 +3426,16 @@ class VPIController:
         for memory_id, update in updates:
             self.memory_service._store.update(memory_id, update)
             metadata = dict(update.get("metadata") or {})
+            if metadata.get("value_format") == "trajectory_q_text":
+                self._sync_trajectory_version_current_q(
+                    memory_id=memory_id,
+                    metadata=metadata,
+                    q_text=str(
+                        metadata.get("full_content")
+                        or update.get("memory")
+                        or ""
+                    ),
+                )
             retrieval_text = metadata.get("vpi_retrieval_embedding_text")
             if retrieval_text:
                 # Update the vector in the same commit as a refreshed Q_TEXT.
@@ -3674,7 +3761,10 @@ class VPIController:
             )
         }
         self.trajectory_versions_by_task_id = {
-            str(task_id): [dict(version) for version in versions]
+            str(task_id): [
+                self._normalize_trajectory_version(dict(version))
+                for version in versions
+            ]
             for task_id, versions in dict(
                 payload.get("trajectory_versions_by_task_id") or {}
             ).items()

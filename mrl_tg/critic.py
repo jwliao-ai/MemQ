@@ -78,10 +78,12 @@ incidental details, and follow the requested output format exactly.
 
 AUTOMATIONBENCH_UNIFIED_EVIDENCE_CONTRACT = """
 Update the current task-local criterion from same-task attempts listed oldest
-to newest. Each attempt provides its public trajectory, reward-supervised Q_TEXT,
-overall reward, and partial credit. Compare Q_TEXT judgments and outcomes with
-the complete previous criterion. Numeric overall reward and partial credit are
-the authoritative training supervision, but raw scores are not actor inputs at
+to newest. Each attempt provides its public trajectory, a reward-supervised
+Q_TEXT evaluated by the current pre-update criterion, overall reward, and partial
+credit. Historical collection-time Q_TEXT is retained for audit but is not an
+optimizer input. Compare current Q_TEXT judgments and outcomes with the complete
+previous criterion. Numeric overall reward and partial credit are the
+authoritative training supervision, but raw scores are not actor inputs at
 retrieval or execution time. Q_TEXT and the previous criterion are hypotheses:
 if either conflicts with observed score ordering, follow the scores and use the
 trajectories only to explain why.
@@ -1551,8 +1553,8 @@ class RegionalTextGradCritic:
             )
         return False
 
-    @staticmethod
     def _automationbench_signal_rollout(
+        self,
         signal: TextualValueSignal,
     ) -> Dict[str, Any]:
         outcome = (
@@ -1569,7 +1571,7 @@ class RegionalTextGradCritic:
         )
         return {
             "trajectory": str(signal.trajectory),
-            "q_prev": str(signal.textual_value),
+            "q_text": str(signal.textual_value),
             "outcome": {
                 "overall_reward": float(
                     outcome.get("clipped_score", signal.terminal_reward)
@@ -1578,22 +1580,83 @@ class RegionalTextGradCritic:
             },
         }
 
-    @staticmethod
     def _automationbench_version_rollout(
-        version: Dict[str, Any]
+        self,
+        version: Dict[str, Any],
     ) -> Dict[str, Any]:
+        q_current = str(version.get("q_current") or "").strip()
+        q_version = int(version.get("q_current_critic_version", -1))
+        if not q_current or q_version != self.version:
+            raise ValueError(
+                "Group TextGrad received a Q_TEXT that was not evaluated by "
+                f"the current critic version (q={q_version}, critic={self.version})"
+            )
         diagnostics = dict(version.get("reflection_diagnostics") or {})
         partial_credit = float(
             diagnostics.get("partial_credit", version.get("clipped_score", 0.0))
         )
         return {
             "trajectory": str(version.get("response") or ""),
-            "q_prev": str(version.get("q_text") or ""),
+            "q_text": q_current,
             "outcome": {
                 "overall_reward": float(version.get("clipped_score", 0.0)),
                 "partial_credit": partial_credit,
             },
         }
+
+    def _refresh_automationbench_group_q(
+        self,
+        version: Dict[str, Any],
+        *,
+        audit_context: Dict[str, Any],
+    ) -> Dict[str, Any]:
+        """Evaluate a replayed trajectory Q under the current criterion version."""
+        normalized = dict(version)
+        legacy_q = str(normalized.get("q_text") or "").strip()
+        collection_q = str(
+            normalized.get("q_at_collection") or legacy_q
+        ).strip()
+        current_q = str(normalized.get("q_current") or collection_q).strip()
+        collection_version = int(
+            normalized.get("q_at_collection_critic_version", -1)
+        )
+        current_version = int(
+            normalized.get("q_current_critic_version", collection_version)
+        )
+        normalized.update({
+            "q_at_collection": collection_q,
+            "q_at_collection_critic_version": collection_version,
+            "q_current": current_q,
+            "q_current_critic_version": current_version,
+        })
+        normalized.pop("q_text", None)
+        if current_q and current_version == self.version:
+            version.clear()
+            version.update(normalized)
+            return normalized
+
+        packet = self.evaluate_trajectory_q_variable(
+            str(normalized.get("query") or ""),
+            str(normalized.get("response") or ""),
+            previous_q_text=current_q or collection_q,
+            observed_reward=float(normalized.get("clipped_score", 0.0)),
+            audit_context={
+                **audit_context,
+                "phase": "group_replay_q_refresh",
+                "trajectory_epoch": int(normalized.get("epoch", -1)),
+                "q_at_collection_critic_version": collection_version,
+                "previous_q_current_critic_version": current_version,
+                "reward_visible_to_critic": True,
+                "retrieved_memories_visible_to_critic": False,
+            },
+        )
+        normalized.update({
+            "q_current": str(packet.value).strip(),
+            "q_current_critic_version": int(self.version),
+        })
+        version.clear()
+        version.update(normalized)
+        return normalized
 
     def _update_automationbench_unified_textgrad(
         self,
@@ -1628,6 +1691,13 @@ class RegionalTextGradCritic:
                     criterion_before=self.criterion.value,
                     audit_context=context,
                 )
+            ordered = [
+                self._refresh_automationbench_group_q(
+                    item,
+                    audit_context=context,
+                )
+                for item in ordered
+            ]
             query = str(ordered[-1].get("query") or "")
             rollouts = [
                 self._automationbench_version_rollout(item)
