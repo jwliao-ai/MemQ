@@ -803,16 +803,17 @@ class RegionalTextGradCritic:
         self._trajectory_q_call = FormattedLLMCall(
             engine=engine,
             format_string=(
-                "Regional trajectory-value criterion:\n{criterion}\n\n"
-                "Previous Q_TEXT (blank for the first estimate):\n"
-                "{previous_q_text}\n\n"
+                "User query:\n{query}\n\n"
+                "Completed trajectory (post-hoc evaluator details are hidden):\n"
+                "{trajectory}\n\n"
                 "Exact completion label (authoritative training supervision; "
                 "blank only when unavailable):\n{exact_success}\n\n"
                 "Partial-credit score (authoritative training supervision; "
                 "blank only when unavailable):\n{observed_reward}\n\n"
-                "User query:\n{query}\n\n"
-                "Completed trajectory (post-hoc evaluator details are hidden):\n"
-                "{trajectory}\n\n{output_contract}"
+                "Previous Q_TEXT (blank for the first estimate):\n"
+                "{previous_q_text}\n\n"
+                "Task-local trajectory-value criterion:\n{criterion}\n\n"
+                "{output_contract}"
             ),
             fields={
                 "criterion": None,

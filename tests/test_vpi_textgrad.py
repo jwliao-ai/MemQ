@@ -135,7 +135,7 @@ class VPITextGradTest(unittest.TestCase):
     def _valid_q_text(outcome: str, cause: str) -> str:
         return f"""Q_TEXT:
 1. RETRIEVAL_KEY: Similar stateful system tasks may use this trajectory to plan and verify a persistent configuration change.
-2. FEW_SHOT_GUIDANCE: The inferred outcome is {outcome}. {cause} Reuse the verified actions, but check every requested end-state condition before finishing."""
+2. EXECUTION_GUIDANCE: The inferred outcome is {outcome}. {cause} Reuse the verified actions, but check every requested end-state condition before finishing."""
 
     def test_direct_td_prompt_includes_query_and_complete_trajectory(self):
         prompt = trajectory_direct_td_prompt(

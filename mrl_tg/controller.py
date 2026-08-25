@@ -90,7 +90,7 @@ class VPIController:
         """Extract the actor-facing retrieval scope from a Q_TEXT packet."""
         match = re.search(
             r"(?ims)^\s*(?:\d+\.\s*)?(?:\*\*)?RETRIEVAL_KEY:(?:\*\*)?\s*(.*?)"
-            r"(?=^\s*(?:\d+\.\s*)?(?:\*\*)?FEW_SHOT_GUIDANCE:(?:\*\*)?|\Z)",
+            r"(?=^\s*(?:\d+\.\s*)?(?:\*\*)?(?:EXECUTION_GUIDANCE|FEW_SHOT_GUIDANCE):(?:\*\*)?|\Z)",
             str(q_text),
         )
         if match:

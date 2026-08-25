@@ -50,7 +50,7 @@ class CaptureQTextLLM:
             "Q_TEXT:\n"
             "1. RETRIEVAL_KEY: Use this account-processing attempt as a partial "
             "example for similar tasks.\n"
-            "2. FEW_SHOT_GUIDANCE: Preserve verified actions and correct the "
+            "2. EXECUTION_GUIDANCE: Preserve verified actions and correct the "
             "failed mutation before reuse."
         )
 
@@ -207,19 +207,21 @@ def test_trajectory_q_prompt_conservatively_revises_previous_q():
     normalized = " ".join(TRAJECTORY_Q_SYSTEM.split())
 
     assert "previous Q_TEXT" in normalized
-    assert "revise it conservatively" in normalized
-    assert "hypothesis, not a label" in normalized
-    assert "trajectory remains the factual authority" in normalized
+    assert "revisable hypothesis" in normalized
+    assert "preserve supported guidance" in normalized
+    assert "completed trajectory is the factual authority" in normalized
     assert "authoritative training supervision" in normalized
-    assert "Do not copy numeric scores into Q_TEXT" in normalized
-    assert "source query is embedded separately" in normalized
+    assert "Do not expose numeric scores" in normalized
+    assert "Do not restate the full request" in normalized
     assert "most discriminative evidence-supported" in normalized
-    assert "avoid generic framing" in normalized
+    assert "use generic filler" in normalized
 
     packet = " ".join(TRAJECTORY_Q_PACKET_INSTRUCTIONS.split())
-    assert "applicable task or state" in packet
-    assert "versus similar trajectories" in packet
-    assert "source query is already embedded separately" in packet
+    assert "when to retrieve this experience" in packet
+    assert "decisive success or failure factor" in packet
+    assert "demonstration, partial approach, or counterexample" in packet
+    assert "EXECUTION_GUIDANCE" in packet
+    assert "apply, check, adapt, or avoid" in packet
 
 
 def test_textual_reranker_prefers_discriminative_near_duplicate_key():
@@ -379,6 +381,19 @@ def test_trajectory_q_call_receives_previous_q_and_observed_reward():
     assert "false" in user_prompt
     assert "Partial-credit score" in user_prompt
     assert "0.75" in user_prompt
+    assert user_prompt.index("User query") < user_prompt.index("Completed trajectory")
+    assert user_prompt.index("Completed trajectory") < user_prompt.index(
+        "Exact completion label"
+    )
+    assert user_prompt.index("Exact completion label") < user_prompt.index(
+        "Partial-credit score"
+    )
+    assert user_prompt.index("Partial-credit score") < user_prompt.index(
+        "Previous Q_TEXT"
+    )
+    assert user_prompt.index("Previous Q_TEXT") < user_prompt.index(
+        "Task-local trajectory-value criterion"
+    )
 
 
 def test_public_diagnostics_ignore_hidden_verifier_payload():
@@ -857,9 +872,11 @@ def test_automationbench_same_region_task_groups_apply_serially():
 
 
 def test_trajectory_q_prompt_serves_retrieval_and_execution_compactly():
-    assert "both retrieve the experience and" in TRAJECTORY_Q_SYSTEM
-    assert "Use the task-local criterion as learned guidance" in TRAJECTORY_Q_SYSTEM
-    assert "not as a checklist to copy" in TRAJECTORY_Q_SYSTEM
+    normalized = " ".join(TRAJECTORY_Q_SYSTEM.split())
+
+    assert "retrieve this experience and use it to solve a similar task" in normalized
+    assert "Use the task-local criterion as learned guidance" in normalized
+    assert "not as a checklist" in normalized
 
 
 def test_automationbench_group_change_marks_region_for_epoch_end_q_refresh():

@@ -31,11 +31,12 @@ logger = logging.getLogger(__name__)
 
 MEMORY_REFERENCE_POLICY = (
     "Reference memories may come from different tasks and may be not guaranteed "
-    "solutions. Do not copy their actions or answers directly. Use each Q_TEXT, historical "
-    "evaluator feedback, and trajectory that is present as reflection evidence: reuse useful "
+    "solutions. Do not copy their actions or answers directly. Your goal is to "
+    "solve the current task completely. Use each Q_TEXT, historical evaluator "
+    "feedback, and trajectory that is present as reflection evidence: reuse useful "
     "decisions, avoid observed mistakes, and adapt the approach to the current "
-    "task. Re-verify all information and decisions against the current task and "
-    "live tool results."
+    "task. If no memory provides a clearly sufficient path, take targeted exploratory "
+    "actions to resolve the remaining uncertainty before making consequential changes."
 )
 
 

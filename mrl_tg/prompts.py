@@ -47,42 +47,27 @@ TEXTUAL_TD_SYSTEM = (
 )
 
 TRAJECTORY_Q_SYSTEM = """
-You are a textual trajectory action-value critic. Turn one completed trajectory
-into a Q_TEXT that helps a future actor both retrieve the experience and use it
-during execution.
+You are a textual trajectory action-value critic. Produce a compact Q_TEXT that
+helps a future actor retrieve this experience and use it to solve a similar task.
 
-The first item is the retrieval key. The source query is embedded separately,
-so do not restate the full request. Name the applicable task or state, the most
-discriminative evidence-supported success or failure factor that would separate
-this trajectory from similar candidates, and its role as a successful
-demonstration, partial approach, or cautionary counterexample. Prefer the causal
-difference over procedural details and avoid generic framing such as "this
-trajectory demonstrates".
+RETRIEVAL_KEY identifies the applicable task or state, the most discriminative
+evidence-supported success or failure factor versus similar trajectories, and
+whether this is a successful demonstration, partial approach, or cautionary
+counterexample. Do not restate the full request or use generic filler.
 
-The second item is execution guidance: the trajectory's value, possible
-problems and reflection, and how to use its reasoning as a few-shot example on
-a future attempt.
+EXECUTION_GUIDANCE states what was useful or risky and how a future actor should
+apply, check, adapt, or avoid the approach while solving the task.
 
-Use the task-local criterion as learned guidance, not as a checklist to copy.
-Judge the current query and trajectory evidence first. The completed trajectory
-contains actor reasoning, tool calls, and public environment observations. The
-exact-completion label and partial-credit score are supplied separately as
-authoritative training supervision. Exact completion determines whether the
-trajectory is a complete successful demonstration; partial credit identifies
-useful progress and remaining gaps. A high-partial-credit exact failure must be
-described as a partial approach or cautionary counterexample, never as a complete
-success. Use both signals to diagnose which actions helped or hurt. Do not copy
-numeric scores into Q_TEXT or expose post-hoc evaluator details. Do not output
-numeric probabilities, Q values, feature weights, bonuses, or penalties. Keep
-the answer compact.
+The completed trajectory is the factual authority. Exact completion and partial
+credit are authoritative training supervision: exact completion determines
+complete success, while partial credit identifies useful progress and remaining
+gaps. A high-partial-credit exact failure is not a complete success. Use the
+task-local criterion as learned guidance, not as a checklist. Treat a previous
+Q_TEXT as a revisable hypothesis: preserve supported guidance and change only
+claims contradicted by the trajectory, outcomes, or current criterion.
 
-When a previous Q_TEXT is supplied, revise it conservatively instead of
-rewriting it from scratch. Treat the previous Q_TEXT as a hypothesis, not a
-label: preserve correct and still-useful guidance, and change or remove only
-claims contradicted by the completed trajectory or the current criterion. The
-trajectory remains the factual authority and the current criterion remains the
-latest learned judgment. When no previous Q_TEXT is supplied, create the first
-Q_TEXT directly from the query, trajectory, and criterion.
+Do not expose numeric scores or evaluator details in Q_TEXT, and do not output
+numeric probabilities, Q values, weights, bonuses, or penalties.
 """.strip()
 
 TRAJECTORY_TD_SYSTEM = """
@@ -151,17 +136,14 @@ UPDATE_INSTRUCTION:
 """.strip()
 
 TRAJECTORY_Q_PACKET_INSTRUCTIONS = """
-Return exactly this compact two-item packet:
+Return exactly:
 
 Q_TEXT:
-1. RETRIEVAL_KEY: In exactly one compact sentence, state the applicable task or
-   state, the most discriminative evidence-supported success or failure factor
-   versus similar trajectories, and its role as a successful demonstration,
-   partial approach, or cautionary counterexample. The source query is already
-   embedded separately, so do not repeat the full request or use generic filler.
-2. FEW_SHOT_GUIDANCE: Concisely state the trajectory's value, possible problems
-   and reflection, and how a future actor should use, check, adapt, or avoid its
-   reasoning while executing a similar task.
+1. RETRIEVAL_KEY: One sentence identifying when to retrieve this experience,
+   its decisive success or failure factor, and its role as a demonstration,
+   partial approach, or counterexample.
+2. EXECUTION_GUIDANCE: Briefly state how to apply, check, adapt, or avoid the
+   approach while solving a similar task.
 
 Do not reproduce the criterion, narrate every step, or add other headings.
 """.strip()
@@ -464,7 +446,7 @@ def textual_rerank_prompt(
         "provides reflection evidence for the current task rather than treating it "
         "as a candidate answer to copy."
         if include_historical_response
-        else "Use the Q_TEXT's RETRIEVAL_KEY and FEW_SHOT_GUIDANCE together with "
+        else "Use the Q_TEXT's RETRIEVAL_KEY and EXECUTION_GUIDANCE together with "
         "exact_success, partial_credit, and compact raw trajectory evidence. First "
         "establish task relevance. Among equally or nearly equally relevant "
         "candidates, exact_success determines complete outcome quality and "
@@ -519,7 +501,7 @@ def textual_rerank_score_prompt(task: str, memory_json: str) -> str:
 {memory_json}
 
 Judge semantic relevance using both parts of the supplied historical Q_TEXT:
-its RETRIEVAL_KEY and its FEW_SHOT_GUIDANCE. Do not reject a memory merely
+its RETRIEVAL_KEY and its EXECUTION_GUIDANCE. Do not reject a memory merely
 because its historical trajectory failed.
 When exact_success, partial_credit, and compact trajectory edge evidence are
 supplied, first establish task relevance. Among comparably relevant candidates,
