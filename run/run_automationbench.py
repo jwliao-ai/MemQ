@@ -154,6 +154,9 @@ def main() -> None:
         normalize_q=config.experiment.normalize_q,
         sim_norm_mean=config.memory.sim_norm_mean,
         sim_norm_std=config.memory.sim_norm_std,
+        adjustment_include_failed_trajectory=(
+            config.memory.adjustment_include_failed_trajectory
+        ),
     )
     loaded_checkpoint_id = None
     if config.memory.load_from_checkpoint:

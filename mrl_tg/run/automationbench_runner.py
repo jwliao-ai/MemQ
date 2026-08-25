@@ -1149,7 +1149,9 @@ class AutomationBenchRunner:
                     ),
                     "vpi_retrieval_condition": self.vpi._q_text_condition(q_text),
                     "vpi_retrieval_embedding_text": (
-                        self.vpi._trajectory_retrieval_text(source_query, q_text)
+                        self.vpi._trajectory_retrieval_text(
+                            source_query, source_trajectory
+                        )
                     ),
                     "actor_memory_partial_credit": float(
                         output.get("reward", 0.0) or 0.0

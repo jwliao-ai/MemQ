@@ -638,6 +638,77 @@ def test_textgrad_rerank_writes_every_q_directly_without_memrl_reflection():
     runner.memory_service.update_values.assert_not_called()
 
 
+def test_textgrad_rerank_fallback_embedding_uses_raw_trajectory_not_q_text():
+    retrieval_inputs = []
+
+    class FakeVPI:
+        @staticmethod
+        def process_batch(trajectories, *, epoch):
+            assert epoch == 0
+            for trajectory in trajectories:
+                trajectory.update({
+                    "vpi_q_text": "Q_TEXT:\nGUIDANCE:\nQ_ONLY_MARKER",
+                    "vpi_region_id": 4,
+                    "vpi_critic_version": 2,
+                })
+            return [("Task sales.example", None)], {"evaluated": 1}
+
+        @staticmethod
+        def _q_text_condition(_q_text):
+            return "matching task"
+
+        @staticmethod
+        def _trajectory_retrieval_text(query, trajectory):
+            retrieval_inputs.append((query, trajectory))
+            return f"Historical query:\n{query}\n\n{trajectory}"
+
+        @staticmethod
+        def _remember_raw_query_embedding(_query):
+            return None
+
+    runner = object.__new__(AutomationBenchRunner)
+    runner.algorithm = "memrl_textgrad_rerank"
+    runner.uses_memrl = True
+    runner.uses_numeric_q = False
+    runner.uses_textgrad = True
+    runner.vpi = FakeVPI()
+    runner._vpi_batch_stats = []
+    runner.memory_service = MagicMock()
+    runner.memory_service.add_memories.return_value = [(None, "fallback-memory")]
+    runner.memory_service._store.get.return_value = None
+    runner.memid_pair = OrderedDict()
+    runner.rl = MagicMock(q_init_pos=0.66, q_init_neg=0.34)
+    runner.ab = MagicMock(reflection_diagnostics_mode="public")
+    runner.exp = MagicMock(max_steps=50)
+    runner.config = SimpleNamespace(vpi=SimpleNamespace(
+        automationbench_write_qtext_memory=False
+    ))
+    output = {
+        "_memq_aborted": False,
+        "_memq_task_description": "Task sales.example",
+        "_memq_retrieved_ids": [],
+        "metrics": {"task_completed_correctly": 0.0},
+        "reward": 0.25,
+        "info": {"task_name": "sales.example"},
+        "prompt": [{"role": "user", "content": "Do the task"}],
+        "completion": [{
+            "role": "assistant",
+            "content": "RAW_TRAJECTORY_ACTION",
+        }],
+    }
+
+    runner._learn_batch([output], epoch=0)
+
+    assert len(retrieval_inputs) == 1
+    query, trajectory = retrieval_inputs[0]
+    assert query == "Task sales.example"
+    assert "RAW_TRAJECTORY_ACTION" in trajectory
+    assert "Q_ONLY_MARKER" not in trajectory
+    metadata = runner.memory_service.add_memories.call_args.kwargs["metadatas"][0]
+    assert "RAW_TRAJECTORY_ACTION" in metadata["vpi_retrieval_embedding_text"]
+    assert "Q_ONLY_MARKER" not in metadata["vpi_retrieval_embedding_text"]
+
+
 def test_memrl_q_guide_updates_q_and_writes_all_actor_memories():
     runner = object.__new__(AutomationBenchRunner)
     runner.algorithm = "memrl"
@@ -1089,3 +1160,113 @@ def test_continuation_epoch_window_is_configurable():
         8,
         9,
     ]
+
+
+def test_automationbench_main_forwards_failed_trajectory_setting(
+    monkeypatch, tmp_path
+):
+    import run.run_automationbench as run_automationbench
+
+    config = SimpleNamespace(
+        llm=SimpleNamespace(
+            api_key="test-key",
+            base_url="http://llm.invalid/v1",
+            model="test-model",
+            temperature=0.0,
+            memory_max_tokens=256,
+            max_tokens=512,
+            provider="openai",
+            api_version=None,
+        ),
+        embedding=SimpleNamespace(
+            api_key="test-key",
+            base_url="http://embedding.invalid/v1",
+            model="test-embedding",
+            max_text_len=1024,
+            max_token_len=1024,
+            provider="openai",
+            api_version=None,
+        ),
+        memory=SimpleNamespace(
+            build_strategy="proceduralization",
+            retrieve_strategy="query",
+            update_strategy="adjustment",
+            max_keywords=8,
+            add_similarity_threshold=0.9,
+            sim_norm_mean=0.0,
+            sim_norm_std=1.0,
+            adjustment_include_failed_trajectory=True,
+            load_from_checkpoint=False,
+            checkpoint_path=None,
+        ),
+        automationbench=SimpleNamespace(
+            actor_api_key_env="AUTOMATIONBENCH_TEST_API_KEY",
+            call_timeout=30.0,
+            max_concurrent=2,
+        ),
+        experiment=SimpleNamespace(
+            experiment_name="failed-trajectory-forwarding-test",
+            algorithm="memrl",
+            output_dir=str(tmp_path / "results"),
+            enable_value_driven=True,
+            batch_size=2,
+            normalize_sim=False,
+            normalize_q=True,
+        ),
+        rl_config=SimpleNamespace(),
+    )
+    captured = {}
+
+    class FakeEmbedder:
+        def __init__(self, **_kwargs):
+            pass
+
+        @staticmethod
+        def embed_single(_text):
+            return [0.0, 0.0]
+
+    def fake_memory_service(**kwargs):
+        captured.update(kwargs)
+        return SimpleNamespace()
+
+    class FakeRunner:
+        def __init__(self, **_kwargs):
+            pass
+
+        @staticmethod
+        def run():
+            return None
+
+    monkeypatch.setattr(
+        run_automationbench,
+        "parse_args",
+        lambda: SimpleNamespace(config="unused.yaml"),
+    )
+    monkeypatch.setattr(
+        run_automationbench.MempConfig,
+        "from_yaml",
+        staticmethod(lambda _path: config),
+    )
+    monkeypatch.setattr(
+        run_automationbench,
+        "setup_logging",
+        lambda _name: tmp_path / "run.log",
+    )
+    monkeypatch.setattr(
+        run_automationbench,
+        "sanitized_config",
+        lambda _config: {},
+    )
+    monkeypatch.setattr(
+        run_automationbench,
+        "OpenAILLM",
+        lambda **_kwargs: SimpleNamespace(),
+    )
+    monkeypatch.setattr(run_automationbench, "OpenAIEmbedder", FakeEmbedder)
+    monkeypatch.setattr(run_automationbench, "MemoryService", fake_memory_service)
+    monkeypatch.setattr(run_automationbench, "AutomationBenchRunner", FakeRunner)
+    monkeypatch.delenv("AUTOMATIONBENCH_TEST_API_KEY", raising=False)
+
+    run_automationbench.main()
+
+    assert captured["adjustment_include_failed_trajectory"] is True
